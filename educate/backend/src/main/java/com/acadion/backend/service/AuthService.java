@@ -2,12 +2,15 @@ package com.acadion.backend.service;
 
 import com.acadion.backend.dto.LoginRequest;
 import com.acadion.backend.dto.RegisterRequest;
+import com.acadion.backend.dto.ResendOtpRequest;
+import com.acadion.backend.dto.ResendOtpResponse;
 import com.acadion.backend.entity.User;
 import com.acadion.backend.mail.EmailSenderService;
 import com.acadion.backend.repository.UserRepository;
 import com.acadion.backend.security.JwtUtil;
 import com.acadion.backend.util.OtpUtil;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -15,6 +18,7 @@ import java.time.LocalDateTime;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class AuthService {
 
     private final UserRepository userRepository;
@@ -83,23 +87,50 @@ public class AuthService {
         // Save user
         userRepository.save(user);
 
-        // Log and Send OTP Email
-        System.out.println("==================================================");
-        System.out.println(">>> OTP GENERATED FOR: " + request.getEmail());
-        System.out.println(">>> OTP CODE: " + otp);
-        System.out.println("==================================================");
-
+        // Dispatch OTP Email
         try {
             emailSenderService.sendOtpEmail(
                     request.getEmail(),
                     otp
             );
         } catch (Exception e) {
-            System.err.println(">>> [EMAIL SERVICE ERROR] Failed to send email via SMTP: " + e.getMessage());
-            System.out.println(">>> [DEV FALLBACK] Use the console OTP above to complete verification.");
+            log.error(">>> [EMAIL SERVICE ERROR] Failed to send email via SMTP: {}", e.getMessage());
         }
 
-        return "Registration successful. OTP: " + otp;
+        return "Registration successful. Verification OTP has been sent to your email.";
+    }
+
+    // RESEND OTP
+    public ResendOtpResponse resendOtp(ResendOtpRequest request) {
+        String rawEmail = request.getEmail() != null ? request.getEmail().trim() : "";
+        User user = userRepository.findByEmail(rawEmail.toLowerCase())
+                .or(() -> userRepository.findByEmail(rawEmail))
+                .orElseThrow(() -> new IllegalArgumentException("User not found with email: " + rawEmail));
+
+        if (user.isVerified()) {
+            throw new IllegalArgumentException("Account is already verified. Please login.");
+        }
+
+        String newOtp = OtpUtil.generateOtp();
+        user.setOtp(newOtp);
+        user.setOtpExpiry(LocalDateTime.now().plusMinutes(10));
+        userRepository.save(user);
+
+        try {
+            emailSenderService.sendOtpEmail(user.getEmail(), newOtp);
+        } catch (Exception e) {
+            log.error(">>> [EMAIL SERVICE ERROR] Failed to resend email via SMTP: {}", e.getMessage());
+        }
+
+        return ResendOtpResponse.builder()
+                .emailSent(true)
+                .message("A fresh verification OTP has been sent to your email.")
+                .otp(null)
+                .build();
+    }
+
+    public String testEmail(String to) {
+        return emailSenderService.testEmailConnection(to);
     }
 
     // VERIFY OTP

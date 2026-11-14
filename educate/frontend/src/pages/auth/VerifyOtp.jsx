@@ -1,16 +1,26 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
-import { verifyOtp } from "../../services/authService";
+import { verifyOtp, resendOtp } from "../../services/authService";
 import "./VerifyOtp.css";
 
 function VerifyOtp() {
   const navigate = useNavigate();
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [countdown, setCountdown] = useState(0);
   const [isVerified, setIsVerified] = useState(false);
 
   const email = localStorage.getItem("otpEmail");
+
+  useEffect(() => {
+    let timer;
+    if (countdown > 0) {
+      timer = setTimeout(() => setCountdown(countdown - 1), 1000);
+    }
+    return () => clearTimeout(timer);
+  }, [countdown]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -23,9 +33,10 @@ function VerifyOtp() {
       });
 
       setIsVerified(true);
+      localStorage.removeItem("otpEmail");
       toast.success(response || "OTP Verified Successfully!");
 
-      // After OTP verification, wait 2.5s and redirect to Login Page with pending approval message!
+      // After OTP verification, redirect to Login Page with pending approval notice
       setTimeout(() => {
         navigate("/login?pendingApproval=true");
       }, 2500);
@@ -35,6 +46,26 @@ function VerifyOtp() {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!email) {
+      toast.error("Registered email not found. Please register again.");
+      return;
+    }
+
+    try {
+      setResending(true);
+      const result = await resendOtp(email);
+      toast.success(result.message || "A new OTP has been sent to your email inbox!");
+      setCountdown(30);
+    } catch (error) {
+      toast.error(
+        error.response?.data || "Failed to resend OTP. Please try again."
+      );
+    } finally {
+      setResending(false);
     }
   };
 
@@ -89,6 +120,29 @@ function VerifyOtp() {
                 {loading ? "Verifying OTP..." : "Verify OTP & Submit"}
               </button>
             </form>
+
+            <div style={{ marginTop: "18px", textAlign: "center" }}>
+              <button
+                type="button"
+                onClick={handleResendOtp}
+                disabled={resending || countdown > 0}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: countdown > 0 ? "#64748b" : "#818cf8",
+                  fontSize: "13px",
+                  cursor: countdown > 0 ? "not-allowed" : "pointer",
+                  textDecoration: "underline",
+                  padding: "4px 8px"
+                }}
+              >
+                {resending
+                  ? "Sending new OTP..."
+                  : countdown > 0
+                  ? `Resend OTP in ${countdown}s`
+                  : "Didn't receive email? Resend OTP"}
+              </button>
+            </div>
           </>
         )}
       </div>

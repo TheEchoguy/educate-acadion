@@ -7,6 +7,7 @@ Processes Question Papers directly using OpenRouter AI / LLM Extraction
 import os
 import io
 import json
+import concurrent.futures
 import httpx
 import requests
 from typing import Optional, List
@@ -76,10 +77,10 @@ def rag_health():
 
     # 1. Test Gemini
     gemini_key = os.getenv("GEMINI_API_KEY", "") or os.getenv("GOOGLE_API_KEY", "")
-    if not gemini_key:
+    if not gemini_key or not gemini_key.strip().startswith("AIzaSy"):
         results["providers"]["gemini"] = {
             "status": "NOT_CONFIGURED",
-            "error": "GEMINI_API_KEY environment variable is empty"
+            "error": "Valid Google AI Studio GEMINI_API_KEY (starting with AIzaSy) not configured"
         }
     else:
         try:
@@ -98,11 +99,14 @@ def rag_health():
             last_err = None
             for m in candidate_models:
                 try:
-                    resp = client.models.generate_content(
-                        model=m,
-                        contents="Say hello in 3 words.",
-                        config=types.GenerateContentConfig(temperature=0.2)
-                    )
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                        future = executor.submit(
+                            client.models.generate_content,
+                            model=m,
+                            contents="Say hello in 3 words.",
+                            config=types.GenerateContentConfig(temperature=0.2)
+                        )
+                        resp = future.result(timeout=5)
                     if resp and resp.text:
                         results["providers"]["gemini"] = {
                             "status": "AVAILABLE",
@@ -112,8 +116,13 @@ def rag_health():
                         }
                         gemini_ok = True
                         break
+                except concurrent.futures.TimeoutError:
+                    last_err = f"Model {m} timed out after 5s"
+                    break
                 except Exception as m_err:
                     last_err = str(m_err)
+                    if "401" in last_err or "UNAUTHENTICATED" in last_err or "API key not valid" in last_err or "ACCESS_TOKEN" in last_err:
+                        break
             
             if not gemini_ok:
                 results["providers"]["gemini"] = {
@@ -136,7 +145,7 @@ def rag_health():
         }
     else:
         try:
-            openrouter_model = os.getenv("AI_OPENROUTER_MODEL", "minimax/minimax-m3.1-flash:free")
+            openrouter_model = os.getenv("AI_OPENROUTER_MODEL", "inclusionai/ling-3.2-flash:free")
             resp = requests.post(
                 "https://openrouter.ai/api/v1/chat/completions",
                 headers={

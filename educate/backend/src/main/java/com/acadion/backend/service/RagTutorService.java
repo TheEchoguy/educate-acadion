@@ -36,8 +36,8 @@ public class RagTutorService {
 
     private static RestTemplate createTimeoutRestTemplate() {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(8000);
-        factory.setReadTimeout(60000); // Increased to 60s for RAG hybrid retrieval and LLM generation
+        factory.setConnectTimeout(10000);
+        factory.setReadTimeout(120000); // 120s timeout to allow full LLM synthesis without premature socket cutoff
         return new RestTemplate(factory);
     }
 

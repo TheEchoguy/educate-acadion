@@ -8,6 +8,7 @@ import os
 import io
 import re
 import json
+import concurrent.futures
 from typing import Dict, List, Any, Optional, Tuple
 import numpy as np
 import requests
@@ -460,8 +461,9 @@ def resolve_effective_classroom_dir(classroom_id: str) -> str:
 def search_relevant_chunks(
     classroom_id: str,
     query: str,
+    focus_topic: Optional[str] = None,
     focus_module: Optional[int] = None,
-    top_k: int = 8
+    top_k: int = 5
 ) -> List[Dict[str, Any]]:
     """
     Hybrid Search + Query Decomposition + Reciprocal Rank Fusion + Neighbour Expansion:
@@ -473,6 +475,9 @@ def search_relevant_chunks(
     6. Evaluates relevance threshold to prevent hallucinations
     """
     classroom_dir = resolve_effective_classroom_dir(classroom_id)
+    search_query = query
+    if focus_topic and focus_topic.strip() and focus_topic.lower() not in query.lower():
+        search_query = f"{query} {focus_topic.strip()}"
 
     def _execute_search(modules_to_search: List[int]):
         candidate_chunks: List[Dict[str, Any]] = []
@@ -510,7 +515,7 @@ def search_relevant_chunks(
             tfidf_vec = None
             tfidf_matrix = None
 
-        sub_queries = decompose_query(query)
+        sub_queries = decompose_query(search_query)
         rrf = np.zeros(n_chunks, dtype=np.float32)
         dense_scores = np.zeros(n_chunks, dtype=np.float32)
         tfidf_scores = np.zeros(n_chunks, dtype=np.float32)
@@ -542,13 +547,9 @@ def search_relevant_chunks(
     # Run search with focus_module if provided
     if focus_module:
         sqs, b_dense, b_tfidf, cand_chunks, mod_map, rrf_arr, d_scores = _execute_search([focus_module])
-        # If the focused module has low confidence (<0.62) or zero chunks, check all modules
-        if b_dense < 0.62 or len(cand_chunks) == 0:
-            sqs_all, b_dense_all, b_tfidf_all, cand_all, mod_map_all, rrf_all, d_scores_all = _execute_search([1, 2, 3, 4, 5])
-            if b_dense_all > (b_dense + 0.10):
-                # Found significantly better grounding across curriculum!
-                cand_chunks, mod_map, rrf_arr, d_scores = cand_all, mod_map_all, rrf_all, d_scores_all
-                b_dense, b_tfidf = b_dense_all, b_tfidf_all
+        # If the focused module has zero chunks, search all modules as fallback
+        if len(cand_chunks) == 0:
+            sqs, b_dense, b_tfidf, cand_chunks, mod_map, rrf_arr, d_scores = _execute_search([1, 2, 3, 4, 5])
     else:
         sqs, b_dense, b_tfidf, cand_chunks, mod_map, rrf_arr, d_scores = _execute_search([1, 2, 3, 4, 5])
 
@@ -608,11 +609,43 @@ def search_relevant_chunks(
     return results
 
 
+def clean_rag_answer(text: str) -> str:
+    """
+    Cleans any unintended reasoning, meta-analysis, or thinking process preambles
+    emitted by reasoning models (e.g., <think> tags or 'Here\'s a thinking process:').
+    Ensures that only direct academic responses are delivered to students and faculty.
+    """
+    if not text:
+        return ""
+
+    # 1. Strip explicit <think>...</think> tags if present
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+
+    # 2. Strip "Here's a thinking process: ..." blocks up to the start of the actual content
+    text = re.sub(
+        r"^\s*(?:Here'?s a thinking process:?|Thinking Process:?|Thought Process:?).*?(?=\n#{1,4}\s|\n\*\*[A-Z]|\n(?:According to|Based on|In Internet of Things|The Internet of Things|Module\s*\d|The provided course notes|In your uploaded))",
+        "",
+        text,
+        flags=re.DOTALL | re.IGNORECASE
+    )
+
+    # 3. If it still starts with thinking artifacts, split by paragraph and drop meta paragraphs
+    if re.match(r"^\s*(?:Here'?s a thinking process|Thinking Process)", text, re.IGNORECASE):
+        paragraphs = re.split(r"\n\s*\n", text)
+        clean_paras = [
+            p for p in paragraphs
+            if not re.search(r"(?:thinking process|analyze the (?:user'?s )?request|role:\s*acadion|constraints:)", p, re.IGNORECASE)
+        ]
+        text = "\n\n".join(clean_paras)
+
+    return text.strip()
+
+
 def generate_answer(query: str, retrieved_chunks: List[Dict[str, Any]], api_key: Optional[str] = None) -> Tuple[str, str]:
     """
     Generates an authoritative, structured academic response using:
     1. Google GenAI SDK (Gemini) if GEMINI_API_KEY is available (temperature=0.2)
-    2. OpenRouter API if OPENROUTER_API_KEY is available (temperature=0.2, timeout=40s)
+    2. OpenRouter API if OPENROUTER_API_KEY is available (temperature=0.2, timeout=35s)
     3. Extractive Contextual Synthesis fallback if all LLMs are unreachable
 
     Returns:
@@ -624,16 +657,26 @@ def generate_answer(query: str, retrieved_chunks: List[Dict[str, Any]], api_key:
             "EXTRACTIVE_FALLBACK"
         )
 
+    # Select top 5 most relevant chunks (max ~5000 chars) for fast, responsive generation
+    top_chunks = sorted(retrieved_chunks, key=lambda x: x.get("similarity", 0.5), reverse=True)[:5]
+    top_chunks.sort(key=lambda x: (x.get("module", 0), x.get("page_start", 0)))
+
     formatted_context_sections = []
-    for c in retrieved_chunks:
+    total_len = 0
+    for c in top_chunks:
         mod = c.get("module", "?")
         p_start = c.get("page_start", c.get("page", 1))
         p_end = c.get("page_end", p_start)
         page_str = f"p.{p_start}" if p_start == p_end else f"pp.{p_start}-{p_end}"
         sec = c.get("section") or "Course Notes"
-        formatted_context_sections.append(
-            f"### Section: {sec} [Module {mod}, {page_str}]\n{c.get('body', '')}"
-        )
+        body = c.get('body', '')
+        if total_len + len(body) > 5000:
+            body = body[:max(200, 5000 - total_len)] + "..."
+        section_txt = f"### Section: {sec} [Module {mod}, {page_str}]\n{body}"
+        formatted_context_sections.append(section_txt)
+        total_len += len(section_txt)
+        if total_len >= 5000:
+            break
 
     context_str = "\n\n---\n\n".join(formatted_context_sections)
 
@@ -641,29 +684,29 @@ def generate_answer(query: str, retrieved_chunks: List[Dict[str, Any]], api_key:
 Answer the student's question strictly and authoritatively using ONLY the provided course notes context below.
 
 STRICT INSTRUCTIONS:
-1. Answer ONLY from the provided context. Do NOT use outside knowledge. Synthesize comparisons, differences, and explanations directly from the relevant sections (for example, comparing conventional networks and SDN/NFV using the provided details on control plane and data plane separation, hardware complexity, and centralization). If a specific aspect is genuinely absent from the context, explicitly state: "This is not covered in your uploaded notes" for that specific part.
+1. Answer ONLY from the provided context. Do NOT use outside knowledge. Synthesize comparisons, differences, and explanations directly from the relevant sections. If a specific aspect is genuinely absent from the context, explicitly state: "This is not covered in your uploaded notes" for that specific part.
 2. Adapt your output format to the student's question:
-   - If asked for a "tabular format", "table", or "compare/differentiate": Return a comprehensive GitHub-flavored Markdown table covering key technical parameters from the notes (such as control plane and data plane separation, centralization, hardware complexity, and protocols).
+   - If asked for a "tabular format", "table", or "compare/differentiate": Return a comprehensive GitHub-flavored Markdown table covering key technical parameters from the notes.
    - If asked to "explain", "describe", or for an overview: Provide a well-structured explanation with clear headings and technical bullet points.
-   - If asked for "N points", "limitations", "advantages", or "characteristics": Provide a numbered list using the exact points from the notes (e.g. if the student asks for 5 and the notes list 6, state the 5 main ones and mention that the notes detail 6 in total).
+   - If asked for "N points", "limitations", "advantages", or "characteristics": Provide a numbered list using the exact points from the notes.
 3. Figures and diagrams in the notes are visual images not directly in the extracted text. If a diagram is requested, construct a clean text/ASCII architectural block diagram using ONLY components explicitly named in the notes and label it "(reconstructed from the notes' text)".
 4. Cite inline like [Module 2, p.11] after each claim, component, or limitation.
 5. Do NOT add a generic "Exam Tip" unless the notes contain specific marks or examination guidance. Keep the answer length directly proportional to the question asked.
+6. OUTPUT CONSTRAINT: Output ONLY the final academic answer directly in clean Markdown. Do NOT output your internal reasoning, thinking process, planning steps, or meta-comments.
 
 COURSE NOTES CONTEXT:
 {context_str}
 
 STUDENT QUESTION: {query}"""
 
-    # 1. Try Google Gemini API
+    # 1. Try Google Gemini API (only if a valid Google AI Studio key starting with AIzaSy is provided)
     gemini_key = api_key or os.getenv("GEMINI_API_KEY", "") or os.getenv("GOOGLE_API_KEY", "")
-    if gemini_key:
+    if gemini_key and gemini_key.strip().startswith("AIzaSy"):
         clean_key = gemini_key.strip()
         GEMINI_MODELS = [
-            os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
-            "gemini-3.8-flash",
-            "gemini-3.5-flash",
-            "gemini-3.1-flash-lite",
+            os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
+            "gemini-2.0-flash",
+            "gemini-1.5-flash",
             "gemini-flash-latest",
         ]
         candidate_models = [m for m in dict.fromkeys(GEMINI_MODELS) if m]
@@ -671,7 +714,7 @@ STUDENT QUESTION: {query}"""
         try:
             from google import genai
             from google.genai import types
-            client = genai.Client(api_key=clean_key)
+            client = genai.Client(api_key=clean_key, http_options=types.HttpOptions(timeout=4000))
             config = types.GenerateContentConfig(temperature=0.2)
 
             for model_name in candidate_models:
@@ -682,20 +725,28 @@ STUDENT QUESTION: {query}"""
                         config=config
                     )
                     if response and response.text:
-                        return response.text.strip(), "LLM"
+                        cleaned = clean_rag_answer(response.text)
+                        if cleaned:
+                            return cleaned, "LLM"
                 except Exception as m_err:
                     print(f"[RAG Tutor GenAI SDK Exception ({model_name})]: {m_err}")
+                    err_str = str(m_err)
+                    if "401" in err_str or "UNAUTHENTICATED" in err_str or "API key not valid" in err_str or "ACCESS_TOKEN" in err_str:
+                        print("[RAG Tutor] Gemini key unauthenticated, skipping remaining Gemini candidate models.")
+                        break
                     continue
         except Exception as e:
             print(f"[RAG Tutor GenAI SDK Initialization Exception]: {e}")
 
-    # 2. Try OpenRouter API
+    # 2. Try OpenRouter API with active free models
     openrouter_key = os.getenv("OPENROUTER_API_KEY", "")
     if openrouter_key:
+        preferred_model = os.getenv("AI_OPENROUTER_MODEL", "inclusionai/ling-3.2-flash:free")
         openrouter_models = [
-            os.getenv("AI_OPENROUTER_MODEL", "minimax/minimax-m3.1-flash:free"),
-            "minimax/minimax-m3.1-flash:free",
-            "openrouter/free"
+            m for m in dict.fromkeys([
+                preferred_model,
+                "inclusionai/ling-3.2-flash:free",
+            ]) if m
         ]
         for or_m in openrouter_models:
             try:
@@ -715,15 +766,19 @@ STUDENT QUESTION: {query}"""
                         "temperature": 0.2,
                         "max_tokens": 1500
                     },
-                    timeout=35
+                    timeout=90
                 )
                 if resp.status_code == 200:
                     data = resp.json()
-                    content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                    if content:
-                        return content.strip(), "LLM"
+                    msg = data.get("choices", [{}])[0].get("message", {})
+                    content = msg.get("content") or msg.get("text") or ""
+                    if not content and msg.get("reasoning"):
+                        content = msg.get("reasoning", "")
+                    cleaned = clean_rag_answer(content)
+                    if cleaned:
+                        return cleaned, "LLM"
                 else:
-                    print(f"[RAG Tutor OpenRouter ({or_m}) Error {resp.status_code}]: {resp.text}")
+                    print(f"[RAG Tutor OpenRouter ({or_m}) Error {resp.status_code}]: {resp.text[:200]}")
             except Exception as e:
                 print(f"[RAG Tutor OpenRouter ({or_m}) Exception]: {e}")
 
@@ -790,6 +845,7 @@ def ask_study_tutor(
     chunks = search_relevant_chunks(
         classroom_id=classroom_id,
         query=student_query,
+        focus_topic=focus_topic,
         focus_module=focus_module,
         top_k=8
     )

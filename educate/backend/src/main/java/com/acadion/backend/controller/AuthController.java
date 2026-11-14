@@ -2,6 +2,8 @@ package com.acadion.backend.controller;
 
 import com.acadion.backend.dto.LoginRequest;
 import com.acadion.backend.dto.RegisterRequest;
+import com.acadion.backend.dto.ResendOtpRequest;
+import com.acadion.backend.dto.ResendOtpResponse;
 import com.acadion.backend.dto.VerifyOtpRequest;
 import com.acadion.backend.service.AuthService;
 import jakarta.validation.Valid;
@@ -61,5 +63,25 @@ public class AuthController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
+    }
+
+    // RESEND OTP API
+    @PostMapping("/resend-otp")
+    public ResponseEntity<?> resendOtp(
+            @Valid @RequestBody ResendOtpRequest request
+    ) {
+        try {
+            ResendOtpResponse response = authService.resendOtp(request);
+            return ResponseEntity.ok(response);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    // TEST EMAIL API
+    @GetMapping("/test-email")
+    public ResponseEntity<?> testEmail(@RequestParam String to) {
+        String result = authService.testEmail(to);
+        return ResponseEntity.ok(Map.of("result", result));
     }
 }
