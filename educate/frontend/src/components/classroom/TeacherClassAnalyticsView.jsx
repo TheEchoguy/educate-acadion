@@ -2,8 +2,31 @@ import React, { useState, useEffect, useMemo } from "react";
 import {
   getClassroomAnalyticsSummary,
   getStudentFourLevelAnalytics,
+  getIaRecordsByNumber,
+  getBlueprint,
 } from "../../services/classroomService";
 import "./TeacherClassAnalyticsView.css";
+
+// Helper to sum all sub-questions (1a, 1b, 1c, etc.) for a given question number (1, 2, 3, 4)
+const getQuestionTotal = (questionMarks, qNum) => {
+  if (!questionMarks) return 0;
+  return Object.entries(questionMarks).reduce((sum, [key, val]) => {
+    if (key.toUpperCase().startsWith(String(qNum))) {
+      return sum + (Number(val) || 0);
+    }
+    return sum;
+  }, 0);
+};
+
+// Natural sort comparator for sub-question codes e.g. 1a, 1b, 1c, 2a, ... 4b
+const compareSubQuestionCodes = (a, b) => {
+  const codeA = (a.code || "").toLowerCase();
+  const codeB = (b.code || "").toLowerCase();
+  const numA = parseInt(codeA, 10) || 0;
+  const numB = parseInt(codeB, 10) || 0;
+  if (numA !== numB) return numA - numB;
+  return codeA.localeCompare(codeB);
+};
 
 /**
  * Interactive SVG Donut / Pie Chart with hover highlights, central stat, and colored legend.
@@ -222,6 +245,12 @@ const TeacherClassAnalyticsView = ({ classroomId, classroomName }) => {
   const [selectedQuestionView, setSelectedQuestionView] = useState("Overall"); // "Overall" | "Q1" | "Q2" | "Q3" | "Q4"
   const [selectedSubQuestion, setSelectedSubQuestion] = useState(null); // e.g. "1a", "2b"
 
+  // Card 1 Specific IA Scope (IA-1, IA-2, IA-3)
+  const [selectedIa, setSelectedIa] = useState(1);
+  const [iaRecordsMap, setIaRecordsMap] = useState({}); // { 1: records, 2: records, 3: records }
+  const [blueprintsMap, setBlueprintsMap] = useState({}); // { 1: bp, 2: bp, 3: bp }
+  const [loadingIaData, setLoadingIaData] = useState(false);
+
   // Drilldown Modal State
   const [selectedStudentUsn, setSelectedStudentUsn] = useState(null);
   const [drilldownData, setDrilldownData] = useState(null);
@@ -233,12 +262,45 @@ const TeacherClassAnalyticsView = ({ classroomId, classroomName }) => {
     if (classroomId) {
       setLoading(true);
       setError(null);
-      getClassroomAnalyticsSummary(classroomId)
-        .then((data) => {
-          if (active) {
-            setSummary(data);
-            setLoading(false);
+
+      // Fetch summary and IA records/blueprints in parallel
+      Promise.all([
+        getClassroomAnalyticsSummary(classroomId),
+        getIaRecordsByNumber(classroomId, 1).catch(() => []),
+        getIaRecordsByNumber(classroomId, 2).catch(() => []),
+        getIaRecordsByNumber(classroomId, 3).catch(() => []),
+        getBlueprint(classroomId, 1).catch(() => null),
+        getBlueprint(classroomId, 2).catch(() => null),
+        getBlueprint(classroomId, 3).catch(() => null),
+      ])
+        .then(([summaryData, recs1, recs2, recs3, bp1, bp2, bp3]) => {
+          if (!active) return;
+          setSummary(summaryData);
+
+          const rMap = {
+            1: recs1 || [],
+            2: recs2 || [],
+            3: recs3 || [],
+          };
+          setIaRecordsMap(rMap);
+
+          const bMap = {
+            1: bp1,
+            2: bp2,
+            3: bp3,
+          };
+          setBlueprintsMap(bMap);
+
+          // Default selectedIa to latest active IA with ingested marks, else 1
+          if ((rMap[3] || []).length > 0) {
+            setSelectedIa(3);
+          } else if ((rMap[2] || []).length > 0) {
+            setSelectedIa(2);
+          } else {
+            setSelectedIa(1);
           }
+
+          setLoading(false);
         })
         .catch((err) => {
           console.error("Failed to load class analytics:", err);
@@ -329,8 +391,218 @@ const TeacherClassAnalyticsView = ({ classroomId, classroomName }) => {
     });
   }, [studentSummaries, searchQuery, statusFilter]);
 
-  // Question-level interactive analytics derivation (Q1, Q2, Q3, Q4)
+  // =========================================================================
+  // CARD 1: IA-SCOPED RECORDS & BLUEPRINT DERIVATION
+  // =========================================================================
+  const currentIaRecords = useMemo(() => {
+    return iaRecordsMap[selectedIa] || [];
+  }, [iaRecordsMap, selectedIa]);
+
+  const currentIaBlueprint = useMemo(() => {
+    return blueprintsMap[selectedIa] || null;
+  }, [blueprintsMap, selectedIa]);
+
+  // Evaluated question choice counts strictly adhering to mutual-exclusion:
+  // Choice Pair 1: MAX(Q1, Q2)
+  // Choice Pair 2: MAX(Q3, Q4)
+  const iaEvaluatedChoiceCounts = useMemo(() => {
+    let q1Count = 0;
+    let q2Count = 0;
+    let q3Count = 0;
+    let q4Count = 0;
+
+    currentIaRecords.forEach((student) => {
+      const qMarks = student.questionMarks || {};
+
+      // Choice Pair 1: Q1 vs Q2
+      const q1Total = getQuestionTotal(qMarks, 1);
+      const q2Total = getQuestionTotal(qMarks, 2);
+      if (q1Total > 0 || q2Total > 0) {
+        if (q1Total >= q2Total) {
+          q1Count++;
+        } else {
+          q2Count++;
+        }
+      }
+
+      // Choice Pair 2: Q3 vs Q4
+      const q3Total = getQuestionTotal(qMarks, 3);
+      const q4Total = getQuestionTotal(qMarks, 4);
+      if (q3Total > 0 || q4Total > 0) {
+        if (q3Total >= q4Total) {
+          q3Count++;
+        } else {
+          q4Count++;
+        }
+      }
+    });
+
+    return { q1Count, q2Count, q3Count, q4Count };
+  }, [currentIaRecords]);
+
+  // Question-level interactive analytics derivation (Q1, Q2, Q3, Q4) scoped to selectedIa
   const questionsData = useMemo(() => {
+    // If current IA has records, calculate strictly scoped metrics
+    if (currentIaRecords.length > 0) {
+      const qStats = {
+        Q1: { qNum: 1, mod: 1, scores: [], subMap: {} },
+        Q2: { qNum: 2, mod: 1, scores: [], subMap: {} },
+        Q3: { qNum: 3, mod: 2, scores: [], subMap: {} },
+        Q4: { qNum: 4, mod: 2, scores: [], subMap: {} },
+      };
+
+      // Populate blueprint sub-questions if available
+      if (currentIaBlueprint?.questions) {
+        currentIaBlueprint.questions.forEach((q) => {
+          const qId = "Q" + q.questionNumber;
+          const subKey = (q.subQuestion || "").toLowerCase();
+          if (qStats[qId] && subKey) {
+            qStats[qId].subMap[subKey] = {
+              code: q.code ? q.code.toLowerCase() : `${q.questionNumber}${subKey}`,
+              topicName: q.topicName || `Question ${q.questionNumber}${subKey}`,
+              maxMarks: q.maxMarks > 0 ? q.maxMarks : 10.0,
+            };
+          }
+        });
+      }
+
+      currentIaRecords.forEach((student) => {
+        const qMarks = student.questionMarks || {};
+        const maxMap = student.maxMarksPerQuestion || {};
+
+        const q1Total = getQuestionTotal(qMarks, 1);
+        const q2Total = getQuestionTotal(qMarks, 2);
+        const q3Total = getQuestionTotal(qMarks, 3);
+        const q4Total = getQuestionTotal(qMarks, 4);
+
+        const attendedQ1 = (q1Total > 0 || q2Total > 0) && q1Total >= q2Total;
+        const attendedQ2 = (q1Total > 0 || q2Total > 0) && q2Total > q1Total;
+        const attendedQ3 = (q3Total > 0 || q4Total > 0) && q3Total >= q4Total;
+        const attendedQ4 = (q3Total > 0 || q4Total > 0) && q4Total > q3Total;
+
+        const attendedMap = {
+          Q1: attendedQ1 ? q1Total : null,
+          Q2: attendedQ2 ? q2Total : null,
+          Q3: attendedQ3 ? q3Total : null,
+          Q4: attendedQ4 ? q4Total : null,
+        };
+
+        // For attended questions, collect total score & sub-question marks
+        ["Q1", "Q2", "Q3", "Q4"].forEach((qId) => {
+          const totalScore = attendedMap[qId];
+          if (totalScore !== null) {
+            qStats[qId].scores.push(totalScore);
+
+            const num = qStats[qId].qNum;
+            Object.entries(qMarks).forEach(([k, v]) => {
+              const cleanKey = k.toLowerCase().trim();
+              if (cleanKey.startsWith(String(num))) {
+                const subChar = cleanKey.replace(String(num), "") || "a";
+                if (!qStats[qId].subMap[subChar]) {
+                  qStats[qId].subMap[subChar] = {
+                    code: cleanKey,
+                    topicName: `Question ${num}${subChar}`,
+                    maxMarks: maxMap[k] || maxMap[cleanKey] || 10.0,
+                  };
+                }
+              }
+            });
+          }
+        });
+      });
+
+      const qList = ["Q1", "Q2", "Q3", "Q4"].map((qId) => {
+        const st = qStats[qId];
+        const evaluatedAttendedCount = iaEvaluatedChoiceCounts[`q${st.qNum}Count`] || 0;
+        const scores = st.scores;
+        const avgScore = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+        const avgPct = (avgScore / 20.0) * 100.0;
+        const weakCount = scores.filter((s) => s < 10.0).length;
+
+        // Sub-question A & B (and additional sub-questions)
+        const subKeys = Object.keys(st.subMap).sort();
+        const subDataObjects = {};
+
+        subKeys.forEach((subChar) => {
+          const meta = st.subMap[subChar];
+          const fullCode = meta.code || `${st.qNum}${subChar}`;
+
+          // Calculate strictly across students who attempted this sub-question (mark > 0)
+          let subSum = 0;
+          let subAttempts = 0;
+          let subWeak = 0;
+
+          currentIaRecords.forEach((student) => {
+            const marks = student.questionMarks || {};
+            const val = Object.entries(marks).find(([k]) => k.toLowerCase() === fullCode.toLowerCase())?.[1];
+            if (val !== undefined && Number(val) > 0) {
+              const scoreNum = Number(val);
+              subSum += scoreNum;
+              subAttempts++;
+              if (scoreNum < (meta.maxMarks * 0.5)) {
+                subWeak++;
+              }
+            }
+          });
+
+          const subAvg = subAttempts > 0 ? subSum / subAttempts : 0;
+
+          subDataObjects[subChar] = {
+            code: fullCode,
+            topicName: meta.topicName,
+            averageScore: Number(subAvg.toFixed(1)),
+            maxMarks: meta.maxMarks,
+            attemptedCount: subAttempts,
+            weakCount: subWeak,
+            lowThreshold: meta.maxMarks * 0.4,
+            mediumThreshold: meta.maxMarks * 0.75,
+            highThreshold: meta.maxMarks,
+          };
+        });
+
+        return {
+          questionNumber: qId,
+          moduleNumber: st.mod,
+          attemptedCount: evaluatedAttendedCount,
+          weakCount,
+          averageScore: Number(avgScore.toFixed(1)),
+          averagePercentage: Number(avgPct.toFixed(1)),
+          status: avgPct >= 75 ? "STRONG" : avgPct >= 50 ? "MODERATE" : "WEAK",
+          scoreBrackets: {
+            "< 10 Marks (<50%)": weakCount,
+            "10-14 Marks (50-74%)": scores.filter((s) => s >= 10.0 && s < 15.0).length,
+            "15-20 Marks (≥75%)": scores.filter((s) => s >= 15.0).length,
+          },
+          subQuestionA: subDataObjects["a"] || {
+            code: `${st.qNum}a`,
+            topicName: `Question ${st.qNum}a Core Topic`,
+            averageScore: 0,
+            maxMarks: 10.0,
+            attemptedCount: 0,
+            weakCount: 0,
+            lowThreshold: 4.0,
+            mediumThreshold: 7.5,
+            highThreshold: 10.0,
+          },
+          subQuestionB: subDataObjects["b"] || {
+            code: `${st.qNum}b`,
+            topicName: `Question ${st.qNum}b Advanced Topic`,
+            averageScore: 0,
+            maxMarks: 10.0,
+            attemptedCount: 0,
+            weakCount: 0,
+            lowThreshold: 4.0,
+            mediumThreshold: 7.5,
+            highThreshold: 10.0,
+          },
+          allSubQuestions: subDataObjects,
+        };
+      });
+
+      return qList;
+    }
+
+    // Fallback: If no records for selected IA yet, use default empty or summary
     if (summary?.questionList && summary.questionList.length > 0) {
       return summary.questionList;
     }
@@ -339,117 +611,234 @@ const TeacherClassAnalyticsView = ({ classroomId, classroomName }) => {
         .map((qId) => summary.questionAnalytics[qId])
         .filter(Boolean);
     }
-    // Fallback derivation from topicHeatmap
-    const qMap = {};
-    ["Q1", "Q2", "Q3", "Q4"].forEach((qId, idx) => {
-      const num = qId.substring(1);
-      const mod = idx < 2 ? 1 : 2;
-      const subA = (summary?.topicHeatmap || []).find((t) => t.code && t.code.toLowerCase().startsWith(num + "a"));
-      const subB = (summary?.topicHeatmap || []).find((t) => t.code && t.code.toLowerCase().startsWith(num + "b"));
-      const attemptsA = subA?.studentsAttemptedCount || 0;
-      const attemptsB = subB?.studentsAttemptedCount || 0;
-      const totalAttempts = Math.max(attemptsA, attemptsB);
-      const weakA = subA?.weakStudentsCount || 0;
-      const weakB = subB?.weakStudentsCount || 0;
-      const avgA = subA?.classAveragePercentage ? (subA.classAveragePercentage / 10.0) : 0;
-      const avgB = subB?.classAveragePercentage ? (subB.classAveragePercentage / 10.0) : 0;
-      const avgScore = avgA + avgB;
-      const avgPct = (avgScore / 20.0) * 100.0;
-      const totalWeak = Math.max(weakA, weakB);
+    return ["Q1", "Q2", "Q3", "Q4"].map((qId, idx) => ({
+      questionNumber: qId,
+      moduleNumber: idx < 2 ? 1 : 2,
+      attemptedCount: 0,
+      weakCount: 0,
+      averageScore: 0,
+      averagePercentage: 0,
+      status: "WEAK",
+      scoreBrackets: {
+        "< 10 Marks (<50%)": 0,
+        "10-14 Marks (50-74%)": 0,
+        "15-20 Marks (≥75%)": 0,
+      },
+      subQuestionA: {
+        code: `${idx + 1}a`,
+        topicName: `Question ${idx + 1}a`,
+        averageScore: 0,
+        maxMarks: 10.0,
+        attemptedCount: 0,
+        weakCount: 0,
+        lowThreshold: 4.0,
+        mediumThreshold: 7.5,
+        highThreshold: 10.0,
+      },
+      subQuestionB: {
+        code: `${idx + 1}b`,
+        topicName: `Question ${idx + 1}b`,
+        averageScore: 0,
+        maxMarks: 10.0,
+        attemptedCount: 0,
+        weakCount: 0,
+        lowThreshold: 4.0,
+        mediumThreshold: 7.5,
+        highThreshold: 10.0,
+      },
+    }));
+  }, [currentIaRecords, currentIaBlueprint, iaEvaluatedChoiceCounts, summary]);
 
-      qMap[qId] = {
-        questionNumber: qId,
-        moduleNumber: mod,
-        attemptedCount: totalAttempts,
-        weakCount: totalWeak,
-        averageScore: Number(avgScore.toFixed(1)),
-        averagePercentage: Number(avgPct.toFixed(1)),
-        status: avgPct >= 75 ? "STRONG" : avgPct >= 50 ? "MODERATE" : "WEAK",
-        scoreBrackets: {
-          "< 10 Marks (<50%)": totalWeak,
-          "10-14 Marks (50-74%)": Math.max(0, Math.round(totalAttempts * 0.4)),
-          "15-20 Marks (≥75%)": Math.max(0, totalAttempts - totalWeak - Math.round(totalAttempts * 0.4)),
-        },
-        subQuestionA: {
-          code: num + "a",
-          topicName: subA?.topicName || `Question ${num}a Core Topic`,
-          averageScore: Number(avgA.toFixed(1)),
-          maxMarks: 10.0,
-          attemptedCount: attemptsA,
-          weakCount: weakA,
-          lowThreshold: 4.0,
-          mediumThreshold: 7.5,
-          highThreshold: 10.0,
-        },
-        subQuestionB: {
-          code: num + "b",
-          topicName: subB?.topicName || `Question ${num}b Advanced Topic`,
-          averageScore: Number(avgB.toFixed(1)),
-          maxMarks: 10.0,
-          attemptedCount: attemptsB,
-          weakCount: weakB,
-          lowThreshold: 4.0,
-          mediumThreshold: 7.5,
-          highThreshold: 10.0,
-        },
-      };
-    });
-    return Object.values(qMap);
-  }, [summary]);
-
-  // Derive compact sub-question items (1a, 1b, 2a, 2b, 3a, 3b, 4a, 4b)
+  // Derive dynamic sub-question heatmap items (1a, 1b, 1c, 2a, 2b, 2c, 3a, 3b, 4a, 4b...)
+  // sorted naturally across all sub-questions present in selected IA
   const subQuestionsData = useMemo(() => {
     const list = [];
-    questionsData.forEach((q) => {
-      const qNum = q.questionNumber;
-      const num = qNum.replace(/^Q/i, "");
+    const seenCodes = new Set();
 
-      if (q.subQuestionA) {
-        const att = q.subQuestionA.attemptedCount ?? 0;
-        const weak = q.subQuestionA.weakCount ?? 0;
-        const weakPct = att > 0 ? (weak / att) * 100 : 0;
-        const maxM = q.subQuestionA.maxMarks > 0 ? q.subQuestionA.maxMarks : 10.0;
-        const avgScore = q.subQuestionA.averageScore ?? 0;
+    // 1. If blueprint has questions for this IA, build directly from blueprint
+    if (currentIaBlueprint?.questions && currentIaBlueprint.questions.length > 0) {
+      currentIaBlueprint.questions.forEach((q) => {
+        const code = (q.code || `${q.questionNumber}${q.subQuestion}`).toLowerCase();
+        if (seenCodes.has(code)) return;
+        seenCodes.add(code);
+
+        const qNum = "Q" + q.questionNumber;
+        const maxM = q.getMaxMarks && q.getMaxMarks() > 0 ? q.getMaxMarks() : (q.maxMarks > 0 ? q.maxMarks : 10.0);
+
+        // Calculate average strictly across students who attempted this sub-question (mark > 0)
+        let subSum = 0;
+        let subAttempts = 0;
+        let subWeak = 0;
+
+        currentIaRecords.forEach((student) => {
+          const marks = student.questionMarks || {};
+          const val = Object.entries(marks).find(([k]) => k.toLowerCase() === code)?.[1];
+          if (val !== undefined && Number(val) > 0) {
+            const scoreNum = Number(val);
+            subSum += scoreNum;
+            subAttempts++;
+            if (scoreNum < (maxM * 0.5)) {
+              subWeak++;
+            }
+          }
+        });
+
+        const avgScore = subAttempts > 0 ? subSum / subAttempts : 0;
         const avgPct = maxM > 0 ? (avgScore / maxM) * 100 : 0;
+        const weakPct = subAttempts > 0 ? (subWeak / subAttempts) * 100 : 0;
 
         list.push({
-          code: (q.subQuestionA.code || `${num}a`).toLowerCase(),
-          displayCode: (q.subQuestionA.code || `${num}a`).toUpperCase(),
+          code,
+          displayCode: code.toUpperCase(),
           parentQuestion: qNum,
-          moduleNumber: q.moduleNumber,
-          attemptedCount: att,
-          weakCount: weak,
+          moduleNumber: q.moduleNumber || (code.startsWith("1") || code.startsWith("2") ? 1 : 2),
+          attemptedCount: subAttempts,
+          weakCount: subWeak,
           weakPercentage: Number(weakPct.toFixed(1)),
           averageScore: Number(avgScore.toFixed(1)),
           averagePercentage: Number(avgPct.toFixed(1)),
           maxMarks: maxM,
-          topicName: q.subQuestionA.topicName || `Question ${num}a`,
+          topicName: q.topicName || `Question ${code.toUpperCase()}`,
         });
-      }
+      });
+    }
 
-      if (q.subQuestionB) {
-        const att = q.subQuestionB.attemptedCount ?? 0;
-        const weak = q.subQuestionB.weakCount ?? 0;
-        const weakPct = att > 0 ? (weak / att) * 100 : 0;
-        const maxM = q.subQuestionB.maxMarks > 0 ? q.subQuestionB.maxMarks : 10.0;
-        const avgScore = q.subQuestionB.averageScore ?? 0;
-        const avgPct = maxM > 0 ? (avgScore / maxM) * 100 : 0;
+    // 2. Also incorporate any additional sub-questions found in current IA records
+    if (currentIaRecords.length > 0) {
+      currentIaRecords.forEach((student) => {
+        const marks = student.questionMarks || {};
+        const maxMap = student.maxMarksPerQuestion || {};
 
-        list.push({
-          code: (q.subQuestionB.code || `${num}b`).toLowerCase(),
-          displayCode: (q.subQuestionB.code || `${num}b`).toUpperCase(),
-          parentQuestion: qNum,
-          moduleNumber: q.moduleNumber,
-          attemptedCount: att,
-          weakCount: weak,
-          weakPercentage: Number(weakPct.toFixed(1)),
-          averageScore: Number(avgScore.toFixed(1)),
-          averagePercentage: Number(avgPct.toFixed(1)),
-          maxMarks: maxM,
-          topicName: q.subQuestionB.topicName || `Question ${num}b`,
+        Object.entries(marks).forEach(([k]) => {
+          const code = k.toLowerCase().trim();
+          if (!seenCodes.has(code) && /^[1-4][a-d]$/i.test(code)) {
+            seenCodes.add(code);
+            const parentNum = code.charAt(0);
+            const qNum = "Q" + parentNum;
+            const maxM = maxMap[k] || maxMap[code] || 10.0;
+
+            let subSum = 0;
+            let subAttempts = 0;
+            let subWeak = 0;
+
+            currentIaRecords.forEach((st) => {
+              const smarks = st.questionMarks || {};
+              const val = Object.entries(smarks).find(([sk]) => sk.toLowerCase() === code)?.[1];
+              if (val !== undefined && Number(val) > 0) {
+                const scoreNum = Number(val);
+                subSum += scoreNum;
+                subAttempts++;
+                if (scoreNum < (maxM * 0.5)) {
+                  subWeak++;
+                }
+              }
+            });
+
+            const avgScore = subAttempts > 0 ? subSum / subAttempts : 0;
+            const avgPct = maxM > 0 ? (avgScore / maxM) * 100 : 0;
+            const weakPct = subAttempts > 0 ? (subWeak / subAttempts) * 100 : 0;
+
+            list.push({
+              code,
+              displayCode: code.toUpperCase(),
+              parentQuestion: qNum,
+              moduleNumber: parentNum === "1" || parentNum === "2" ? 1 : 2,
+              attemptedCount: subAttempts,
+              weakCount: subWeak,
+              weakPercentage: Number(weakPct.toFixed(1)),
+              averageScore: Number(avgScore.toFixed(1)),
+              averagePercentage: Number(avgPct.toFixed(1)),
+              maxMarks: maxM,
+              topicName: `Sub-question ${code.toUpperCase()}`,
+            });
+          }
         });
-      }
-    });
+      });
+    }
+
+    // 3. Fallback to questionsData sub-questions if list is still empty
+    if (list.length === 0) {
+      questionsData.forEach((q) => {
+        const qNum = q.questionNumber;
+        const num = qNum.replace(/^Q/i, "");
+
+        if (q.allSubQuestions && Object.keys(q.allSubQuestions).length > 0) {
+          Object.values(q.allSubQuestions).forEach((sub) => {
+            if (!seenCodes.has(sub.code.toLowerCase())) {
+              seenCodes.add(sub.code.toLowerCase());
+              const att = sub.attemptedCount ?? 0;
+              const weak = sub.weakCount ?? 0;
+              const weakPct = att > 0 ? (weak / att) * 100 : 0;
+              const maxM = sub.maxMarks > 0 ? sub.maxMarks : 10.0;
+              const avgScore = sub.averageScore ?? 0;
+              const avgPct = maxM > 0 ? (avgScore / maxM) * 100 : 0;
+
+              list.push({
+                code: sub.code.toLowerCase(),
+                displayCode: sub.code.toUpperCase(),
+                parentQuestion: qNum,
+                moduleNumber: q.moduleNumber,
+                attemptedCount: att,
+                weakCount: weak,
+                weakPercentage: Number(weakPct.toFixed(1)),
+                averageScore: Number(avgScore.toFixed(1)),
+                averagePercentage: Number(avgPct.toFixed(1)),
+                maxMarks: maxM,
+                topicName: sub.topicName,
+              });
+            }
+          });
+        } else {
+          if (q.subQuestionA && !seenCodes.has(q.subQuestionA.code.toLowerCase())) {
+            seenCodes.add(q.subQuestionA.code.toLowerCase());
+            const att = q.subQuestionA.attemptedCount ?? 0;
+            const weak = q.subQuestionA.weakCount ?? 0;
+            const weakPct = att > 0 ? (weak / att) * 100 : 0;
+            const maxM = q.subQuestionA.maxMarks > 0 ? q.subQuestionA.maxMarks : 10.0;
+            const avgScore = q.subQuestionA.averageScore ?? 0;
+            const avgPct = maxM > 0 ? (avgScore / maxM) * 100 : 0;
+
+            list.push({
+              code: (q.subQuestionA.code || `${num}a`).toLowerCase(),
+              displayCode: (q.subQuestionA.code || `${num}a`).toUpperCase(),
+              parentQuestion: qNum,
+              moduleNumber: q.moduleNumber,
+              attemptedCount: att,
+              weakCount: weak,
+              weakPercentage: Number(weakPct.toFixed(1)),
+              averageScore: Number(avgScore.toFixed(1)),
+              averagePercentage: Number(avgPct.toFixed(1)),
+              maxMarks: maxM,
+              topicName: q.subQuestionA.topicName || `Question ${num}a`,
+            });
+          }
+
+          if (q.subQuestionB && !seenCodes.has(q.subQuestionB.code.toLowerCase())) {
+            seenCodes.add(q.subQuestionB.code.toLowerCase());
+            const att = q.subQuestionB.attemptedCount ?? 0;
+            const weak = q.subQuestionB.weakCount ?? 0;
+            const weakPct = att > 0 ? (weak / att) * 100 : 0;
+            const maxM = q.subQuestionB.maxMarks > 0 ? q.subQuestionB.maxMarks : 10.0;
+            const avgScore = q.subQuestionB.averageScore ?? 0;
+            const avgPct = maxM > 0 ? (avgScore / maxM) * 100 : 0;
+
+            list.push({
+              code: (q.subQuestionB.code || `${num}b`).toLowerCase(),
+              displayCode: (q.subQuestionB.code || `${num}b`).toUpperCase(),
+              parentQuestion: qNum,
+              moduleNumber: q.moduleNumber,
+              attemptedCount: att,
+              weakCount: weak,
+              weakPercentage: Number(weakPct.toFixed(1)),
+              averageScore: Number(avgScore.toFixed(1)),
+              averagePercentage: Number(avgPct.toFixed(1)),
+              maxMarks: maxM,
+              topicName: q.subQuestionB.topicName || `Question ${num}b`,
+            });
+          }
+        }
+      });
+    }
 
     if (list.length === 0) {
       ["1a", "1b", "2a", "2b", "3a", "3b", "4a", "4b"].forEach((code) => {
@@ -470,8 +859,10 @@ const TeacherClassAnalyticsView = ({ classroomId, classroomName }) => {
       });
     }
 
+    // Sort naturally: 1a, 1b, 1c, 2a, 2b, 2c, 3a, 3b, 4a, 4b...
+    list.sort(compareSubQuestionCodes);
     return list;
-  }, [questionsData]);
+  }, [currentIaBlueprint, currentIaRecords, questionsData]);
 
   const currentQuestionData = useMemo(() => {
     if (selectedQuestionView === "Overall") return null;
@@ -486,15 +877,19 @@ const TeacherClassAnalyticsView = ({ classroomId, classroomName }) => {
         Q3: "#f59e0b",
         Q4: "#10b981",
       };
-      const slices = questionsData.map((q) => ({
-        label: q.questionNumber,
-        value: q.attemptedCount || 0,
-        color: colors[q.questionNumber] || "#94a3b8",
-      }));
+
+      // Plot strictly based on evaluated choice counts: MAX(Q1, Q2) and MAX(Q3, Q4)
+      const slices = [
+        { label: "Q1", value: iaEvaluatedChoiceCounts.q1Count, color: colors.Q1 },
+        { label: "Q2", value: iaEvaluatedChoiceCounts.q2Count, color: colors.Q2 },
+        { label: "Q3", value: iaEvaluatedChoiceCounts.q3Count, color: colors.Q3 },
+        { label: "Q4", value: iaEvaluatedChoiceCounts.q4Count, color: colors.Q4 },
+      ];
+
       const totalAttempts = slices.reduce((acc, s) => acc + s.value, 0);
       return {
         slices,
-        totalLabel: "Total Attempts",
+        totalLabel: "Evaluated Choices",
         totalValue: totalAttempts.toString(),
       };
     }
@@ -523,7 +918,7 @@ const TeacherClassAnalyticsView = ({ classroomId, classroomName }) => {
       totalLabel: "N/A",
       totalValue: "0",
     };
-  }, [selectedQuestionView, questionsData, currentQuestionData]);
+  }, [selectedQuestionView, iaEvaluatedChoiceCounts, currentQuestionData]);
 
   if (loading) {
     return (
@@ -661,13 +1056,37 @@ const TeacherClassAnalyticsView = ({ classroomId, classroomName }) => {
               Mutual-exclusion module question evaluation (Q1/Q2 for Module 1, Q3/Q4 for Module 2) with atomic score distribution.
             </p>
           </div>
+
+          {/* IA SELECTOR SEGMENTED PILL BAR */}
+          <div className="tca-filter-group" style={{ alignItems: "center" }}>
+            <span style={{ fontSize: "0.82rem", color: "#94a3b8", marginRight: "4px", fontWeight: 600 }}>
+              Assessment:
+            </span>
+            {[1, 2, 3].map((iaNum) => {
+              const recCount = (iaRecordsMap[iaNum] || []).length;
+              return (
+                <button
+                  key={iaNum}
+                  type="button"
+                  className={`tca-tab-btn ${selectedIa === iaNum ? "active" : ""}`}
+                  onClick={() => {
+                    setSelectedIa(iaNum);
+                    setSelectedSubQuestion(null);
+                  }}
+                  title={`Internal Assessment ${iaNum} (${recCount} student records)`}
+                >
+                  IA-{iaNum} {recCount > 0 ? `(${recCount})` : ""}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="tca-analytics-split-layout">
           {/* LEFT: COMPACT SUB-QUESTION HEATMAP */}
           <div className="tca-compact-heatmap-col">
             <div className="tca-col-header">
-              <span className="tca-col-title">Diagnostic Heatmap</span>
+              <span className="tca-col-title">Diagnostic Heatmap (IA-{selectedIa})</span>
               <span className="tca-col-hint">Click tile to inspect</span>
             </div>
 
@@ -721,8 +1140,8 @@ const TeacherClassAnalyticsView = ({ classroomId, classroomName }) => {
             <div className="tca-col-header-right">
               <span className="tca-col-title">
                 {selectedQuestionView === "Overall"
-                  ? "Overall Question Attempt Distribution"
-                  : `${selectedQuestionView} Score Distribution & Sub-Question Metrics`}
+                  ? `Question Attempt Distribution — IA-${selectedIa}`
+                  : `${selectedQuestionView} Score Distribution & Sub-Question Metrics (IA-${selectedIa})`}
               </span>
               <div className="tca-dropdown-wrap">
                 <label htmlFor="q-view-select" className="tca-dropdown-label">Question:</label>
@@ -751,25 +1170,44 @@ const TeacherClassAnalyticsView = ({ classroomId, classroomName }) => {
               size={180}
             />
 
+            {selectedQuestionView === "Overall" && (
+              <div style={{ marginTop: "10px", textAlign: "center", fontSize: "0.76rem", color: "#94a3b8", fontStyle: "italic" }}>
+                Reflects evaluated choice selections per student: MAX(Q1, Q2) and MAX(Q3, Q4) across all sub-questions (a, b, c).
+              </div>
+            )}
+
             {selectedQuestionView !== "Overall" && currentQuestionData ? (
               <div className="tca-line-indicators-wrap">
                 <div className="tca-line-indicators-title">
                   <span>📊 Sub-Question Average Score Indicators (Strictly Attempted Students)</span>
                 </div>
-                <SubQuestionLineIndicator
-                  subData={currentQuestionData.subQuestionA}
-                  label={`${currentQuestionData.questionNumber.substring(1)}a`}
-                />
-                <SubQuestionLineIndicator
-                  subData={currentQuestionData.subQuestionB}
-                  label={`${currentQuestionData.questionNumber.substring(1)}b`}
-                />
+                {/* Dynamically render all sub-questions for current question (e.g. 1a, 1b, 1c) */}
+                {currentQuestionData.allSubQuestions && Object.keys(currentQuestionData.allSubQuestions).length > 0 ? (
+                  Object.entries(currentQuestionData.allSubQuestions).map(([subKey, subObj]) => (
+                    <SubQuestionLineIndicator
+                      key={subObj.code}
+                      subData={subObj}
+                      label={subObj.code.toUpperCase()}
+                    />
+                  ))
+                ) : (
+                  <>
+                    <SubQuestionLineIndicator
+                      subData={currentQuestionData.subQuestionA}
+                      label={`${currentQuestionData.questionNumber.substring(1)}a`}
+                    />
+                    <SubQuestionLineIndicator
+                      subData={currentQuestionData.subQuestionB}
+                      label={`${currentQuestionData.questionNumber.substring(1)}b`}
+                    />
+                  </>
+                )}
               </div>
             ) : (
               <div className="tca-overall-guidance-card">
                 <span>💡</span>
                 <span>
-                  Select <strong>Q1</strong>, <strong>Q2</strong>, <strong>Q3</strong>, or <strong>Q4</strong> from the dropdown or click a heatmap box to inspect individual 20-mark score distributions and sub-question (a/b) average line indicators.
+                  Select <strong>Q1</strong>, <strong>Q2</strong>, <strong>Q3</strong>, or <strong>Q4</strong> from the dropdown or click a heatmap box to inspect individual 20-mark score distributions and sub-question (a/b/c) average line indicators.
                 </span>
               </div>
             )}
