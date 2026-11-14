@@ -21,8 +21,7 @@ public class AuthController {
     // REGISTER API
     @PostMapping("/register")
     public ResponseEntity<?> register(
-            @Valid @RequestBody RegisterRequest request
-    ) {
+            @Valid @RequestBody RegisterRequest request) {
 
         try {
             String result = authService.register(request);
@@ -35,8 +34,7 @@ public class AuthController {
     // LOGIN API
     @PostMapping("/login")
     public ResponseEntity<?> login(
-            @Valid @RequestBody LoginRequest request
-    ) {
+            @Valid @RequestBody LoginRequest request) {
 
         try {
             String token = authService.login(request);
@@ -49,14 +47,25 @@ public class AuthController {
     // VERIFY OTP API
     @PostMapping("/verify-otp")
     public ResponseEntity<?> verifyOtp(
-            @Valid @RequestBody VerifyOtpRequest request
-    ) {
+            @Valid @RequestBody VerifyOtpRequest request) {
 
         try {
             String result = authService.verifyOtp(
                     request.getEmail(),
-                    request.getOtp()
-            );
+                    request.getOtp());
+            return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
+    // RESEND OTP API
+    @PostMapping("/resend-otp")
+    public ResponseEntity<?> resendOtp(
+            @RequestParam String email) {
+
+        try {
+            String result = authService.resendOtp(email);
             return ResponseEntity.ok(result);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());

@@ -24,5 +24,11 @@ public interface QuestionPaperRepository extends MongoRepository<QuestionPaper, 
 
     List<QuestionPaper> findByCreatedByIgnoreCase(String createdBy);
 
+    List<QuestionPaper> findByPaperCategoryIgnoreCaseAndCreatedByIgnoreCase(String paperCategory, String createdBy);
+
+    List<QuestionPaper> findByPaperCategoryIgnoreCaseAndPublicationStatusIgnoreCase(String paperCategory, String publicationStatus);
+
+    List<QuestionPaper> findByPaperCategoryIgnoreCase(String paperCategory);
+
     boolean existsByPaperId(String paperId);
 }

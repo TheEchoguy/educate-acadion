@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
-import { verifyOtp } from "../../services/authService";
+import { verifyOtp, resendOtp } from "../../services/authService";
 import "./VerifyOtp.css";
 
 function VerifyOtp() {
   const navigate = useNavigate();
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
   const [isVerified, setIsVerified] = useState(false);
 
   const email = localStorage.getItem("otpEmail");
@@ -17,9 +18,10 @@ function VerifyOtp() {
 
     try {
       setLoading(true);
+      const cleanOtp = otp.trim();
       const response = await verifyOtp({
         email,
-        otp,
+        otp: cleanOtp,
       });
 
       setIsVerified(true);
@@ -35,6 +37,23 @@ function VerifyOtp() {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!email) {
+      toast.error("No registered email found. Please register first.");
+      navigate("/register");
+      return;
+    }
+    try {
+      setResending(true);
+      const res = await resendOtp(email);
+      toast.success(res || "A new OTP has been sent directly to your email!");
+    } catch (err) {
+      toast.error(err.response?.data || "Failed to resend OTP. Please try again.");
+    } finally {
+      setResending(false);
     }
   };
 
@@ -69,7 +88,7 @@ function VerifyOtp() {
             </p>
 
             <div className="otp-info-message">
-              <span>ℹ️ After verifying OTP, your account will be sent for Admin verification before login access is granted.</span>
+              <span>📧 The 6-digit OTP has been sent directly to your email inbox. Please check your spam/junk folder if not found.</span>
             </div>
 
             <form onSubmit={handleSubmit}>
@@ -88,6 +107,27 @@ function VerifyOtp() {
               <button type="submit" className="verify-submit-btn" disabled={loading}>
                 {loading ? "Verifying OTP..." : "Verify OTP & Submit"}
               </button>
+
+              <div className="resend-otp-container" style={{ marginTop: '1.25rem', textAlign: 'center' }}>
+                <span style={{ fontSize: '0.875rem', color: '#94a3b8' }}>Didn't receive the email? </span>
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={resending || loading}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#38bdf8',
+                    cursor: resending || loading ? 'not-allowed' : 'pointer',
+                    fontWeight: '600',
+                    textDecoration: 'underline',
+                    fontSize: '0.875rem',
+                    padding: '0 4px'
+                  }}
+                >
+                  {resending ? "Sending new OTP..." : "Resend OTP"}
+                </button>
+              </div>
             </form>
           </>
         )}

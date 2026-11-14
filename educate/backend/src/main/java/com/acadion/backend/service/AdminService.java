@@ -32,7 +32,10 @@ public class AdminService {
 
     // APPROVE USER WITH SUBJECT ALLOCATION
     public String approveUserWithSubjects(String email, List<String> assignedSubjects) {
-        User user = userRepository.findByEmail(email).orElse(null);
+        String cleanEmail = email != null ? email.trim() : "";
+        User user = userRepository.findByEmail(cleanEmail.toLowerCase())
+                .or(() -> userRepository.findByEmail(cleanEmail))
+                .orElse(null);
         if (user == null) {
             return "User not found";
         }
@@ -47,8 +50,9 @@ public class AdminService {
 
         userRepository.save(user);
 
-        // SEND EMAIL
-        emailSenderService.sendApprovalEmail(user.getEmail());
+        // SEND EMAIL DIRECTLY TO USER
+        String roleStr = user.getRole() != null ? user.getRole().name() : "User";
+        emailSenderService.sendApprovalEmail(user.getEmail(), user.getName(), roleStr);
 
         return "User approved successfully";
     }
@@ -72,9 +76,9 @@ public class AdminService {
     public String rejectUser(
         String email
 ) {
-
-    User user = userRepository
-            .findByEmail(email)
+    String cleanEmail = email != null ? email.trim() : "";
+    User user = userRepository.findByEmail(cleanEmail.toLowerCase())
+            .or(() -> userRepository.findByEmail(cleanEmail))
             .orElse(null);
 
     if (user == null) {
@@ -97,7 +101,9 @@ public class AdminService {
 
     // SEND REJECTION EMAIL
     emailSenderService.sendRejectEmail(
-            user.getEmail()
+            user.getEmail(),
+            user.getName(),
+            user.getRejectionReason()
     );
 
     // DELETE USER

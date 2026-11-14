@@ -452,6 +452,37 @@ function StudentDashboard() {
               <span>• Zero Hallucination</span>
             </div>
           </div>
+
+          {/* Card 6: Assignment Papers */}
+          <div
+            className="clean-grid-card border-purple"
+            style={{
+              borderColor: "rgba(168, 85, 247, 0.4)",
+              background: "linear-gradient(135deg, rgba(168, 85, 247, 0.08) 0%, rgba(99, 102, 241, 0.08) 100%)",
+            }}
+            onClick={() => navigate("/student/assignments")}
+          >
+            <div className="card-top-bar">
+              <div
+                className="card-badge purple"
+                style={{
+                  background: "rgba(168, 85, 247, 0.2)",
+                  color: "#c084fc",
+                  border: "1px solid rgba(168, 85, 247, 0.4)",
+                }}
+              >
+                THEORY ASSIGNMENTS
+              </div>
+              <span className="card-arrow" style={{ color: "#c084fc" }}>→</span>
+            </div>
+            <h3>📑 Assignment Papers</h3>
+            <p>Access published course theory assignments, view descriptive questions, and download documents.</p>
+            <div className="card-footer-meta">
+              <span>• Theory Assignments</span>
+              <span>• Question Sheets</span>
+              <span>• PDF Download</span>
+            </div>
+          </div>
         </div>
       </div>
 

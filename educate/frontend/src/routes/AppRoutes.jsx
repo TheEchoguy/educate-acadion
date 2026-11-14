@@ -43,6 +43,8 @@ import RagTutorWorkspacePage from "../pages/teacher/RagTutorWorkspacePage";
 import ClassroomFeaturePicker from "../pages/teacher/ClassroomFeaturePicker";
 import TeacherPptGenerator from "../pages/teacher/TeacherPptGenerator";
 import QuizGenerator from "../pages/teacher/QuizGenerator";
+import AssignmentGenerator from "../pages/teacher/AssignmentGenerator";
+import StudentAssignments from "../pages/student/StudentAssignments";
 import StudentClassrooms from "../pages/student/StudentClassrooms";
 import StudentClassroomWorkspace from "../pages/student/StudentClassroomWorkspace";
 import ChatTutorPage from "../pages/student/ChatTutorPage";
@@ -97,8 +99,10 @@ function AppRoutes() {
       <Route path="/teacher/classrooms/:id/rag-tutor" element={<RagTutorWorkspacePage />} />
       <Route path="/teacher/ppt-generator" element={<TeacherPptGenerator />} />
       <Route path="/teacher/quiz-generator" element={<QuizGenerator />} />
+      <Route path="/teacher/assignment-generator" element={<AssignmentGenerator />} />
 
       <Route path="/student/dashboard" element={<StudentDashboard />} />
+      <Route path="/student/assignments" element={<StudentAssignments />} />
       <Route path="/student/classrooms" element={<StudentClassrooms />} />
       <Route path="/student/classrooms/:id" element={<StudentClassroomWorkspace />} />
       <Route path="/student/classrooms/:id/syllabus" element={<StudentClassroomWorkspace />} />

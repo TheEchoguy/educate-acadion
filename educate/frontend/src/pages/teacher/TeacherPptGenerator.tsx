@@ -1213,7 +1213,7 @@ export default function TeacherPptGenerator() {
         <div className="header-content">
           <div className="brand-section">
             <div className="brand-icon">
-              <Presentation size={24} />
+              <Presentation size={20} />
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.45rem' }}>

@@ -45,14 +45,16 @@ function Register() {
 
     try {
       setLoading(true);
+      const cleanEmail = (formData.email || "").trim().toLowerCase();
       const payload = {
         ...formData,
+        email: cleanEmail,
         semester: formData.semester ? parseInt(formData.semester, 10) : null,
       };
-      const response = await registerUser(payload);
+      await registerUser(payload);
 
-      toast.success(response || "Registration Successful! OTP sent to your email.");
-      localStorage.setItem("otpEmail", formData.email);
+      toast.success("Registration Successful! Verification OTP has been sent directly to your email.");
+      localStorage.setItem("otpEmail", cleanEmail);
 
       setTimeout(() => {
         navigate("/verify-otp");

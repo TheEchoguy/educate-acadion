@@ -69,6 +69,15 @@ public class SecurityConfig {
                         ).hasAnyAuthority("TEACHER", "ROLE_TEACHER", "ADMIN", "ROLE_ADMIN")
 
                         .requestMatchers(
+                                "/api/assignment-generator/student-assignments",
+                                "/api/assignment-generator/paper/**"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                "/api/assignment-generator/**"
+                        ).hasAnyAuthority("TEACHER", "ROLE_TEACHER", "ADMIN", "ROLE_ADMIN")
+
+                        .requestMatchers(
                                 "/api/admin/**"
                         ).permitAll()
 

@@ -836,7 +836,7 @@ export const MultiPartWorkflow: React.FC<MultiPartWorkflowProps> = ({
                 >
                   {availableLayouts.map((l) => (
                     <option key={l.id} value={l.id}>
-                      {l.name} — {l.badge}
+                      {l.name || l.display_name}{l.badge ? ` — ${l.badge}` : ''}
                     </option>
                   ))}
                 </select>

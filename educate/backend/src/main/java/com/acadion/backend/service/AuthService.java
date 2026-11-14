@@ -28,8 +28,10 @@ public class AuthService {
     // REGISTER
     public String register(RegisterRequest request) {
 
+        String cleanEmail = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
+
         // Check existing email
-        if (userRepository.existsByEmail(request.getEmail())) {
+        if (userRepository.existsByEmail(cleanEmail) || userRepository.existsByEmail(request.getEmail().trim())) {
             throw new IllegalArgumentException("Email already registered");
         }
 
@@ -39,8 +41,8 @@ public class AuthService {
         // Create User
         User user = User.builder()
 
-                .name(request.getName())
-                .email(request.getEmail())
+                .name(request.getName() != null ? request.getName().trim() : "")
+                .email(cleanEmail)
 
                 .password(
                         passwordEncoder.encode(
@@ -83,39 +85,48 @@ public class AuthService {
         // Save user
         userRepository.save(user);
 
-        // Send OTP Email
+        // Send OTP directly to email
         try {
             emailSenderService.sendOtpEmail(
-                    request.getEmail(),
+                    user.getEmail(),
                     otp
             );
         } catch (Exception e) {
             System.err.println("[EmailService Warning] Failed to send OTP email: " + e.getMessage());
             System.out.println("==================================================");
-            System.out.println("ACADION REGISTRATION OTP FOR " + request.getEmail() + " : " + otp);
+            System.out.println("ACADION REGISTRATION OTP FOR " + user.getEmail() + " : " + otp);
             System.out.println("==================================================");
         }
 
-        return "Registration successful. OTP: " + otp;
+        // Return secure message directly without exposing the raw OTP in the response
+        return "Registration successful! A verification OTP has been sent directly to your registered email address.";
     }
 
     // VERIFY OTP
     public String verifyOtp(String email, String otp) {
 
-        User user = userRepository.findByEmail(email)
+        String cleanEmail = email != null ? email.trim() : "";
+        User user = userRepository.findByEmail(cleanEmail.toLowerCase())
+                .or(() -> userRepository.findByEmail(cleanEmail))
                 .orElseThrow(() ->
                         new IllegalArgumentException("User not found")
                 );
 
+        if (user.getOtp() == null) {
+            if (user.isVerified()) {
+                return "Email already verified. Awaiting administrator approval.";
+            }
+            throw new IllegalArgumentException("No OTP requested or OTP already used. Please request a new OTP.");
+        }
+
         // Invalid OTP
-        if (!user.getOtp().equals(otp)) {
-            throw new IllegalArgumentException("Invalid OTP");
+        if (!user.getOtp().trim().equals(otp != null ? otp.trim() : "")) {
+            throw new IllegalArgumentException("Invalid OTP. Please check the code sent to your email.");
         }
 
         // OTP Expired
-        if (user.getOtpExpiry()
-                .isBefore(LocalDateTime.now())) {
-            throw new IllegalArgumentException("OTP expired");
+        if (user.getOtpExpiry() != null && user.getOtpExpiry().isBefore(LocalDateTime.now())) {
+            throw new IllegalArgumentException("OTP expired. Please request a new code.");
         }
 
         // Verify account
@@ -128,7 +139,30 @@ public class AuthService {
         // Save updated user
         userRepository.save(user);
 
-        return "Email verified successfully. Wait for admin approval.";
+        return "Email verified successfully! Your account has been submitted for admin approval.";
+    }
+
+    // RESEND OTP
+    public String resendOtp(String email) {
+        String cleanEmail = email != null ? email.trim() : "";
+        User user = userRepository.findByEmail(cleanEmail.toLowerCase())
+                .or(() -> userRepository.findByEmail(cleanEmail))
+                .orElseThrow(() ->
+                        new IllegalArgumentException("No registered account found with email: " + cleanEmail)
+                );
+
+        if (user.isVerified()) {
+            throw new IllegalArgumentException("Account is already verified. Waiting for admin approval.");
+        }
+
+        String newOtp = OtpUtil.generateOtp();
+        user.setOtp(newOtp);
+        user.setOtpExpiry(LocalDateTime.now().plusMinutes(10));
+        userRepository.save(user);
+
+        emailSenderService.sendOtpEmail(user.getEmail(), newOtp);
+
+        return "A new verification OTP has been sent directly to your email address.";
     }
 
     // LOGIN

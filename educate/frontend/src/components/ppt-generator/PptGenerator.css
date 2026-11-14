@@ -26,10 +26,18 @@
 
 /* Acadion AI PPT Generator UI Stylesheet */
 
+.teacher-ppt-wrapper {
+  min-height: 100vh;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+}
+
 .app-container {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: calc(100vh - 76px);
   width: 100%;
   max-width: 100vw;
   overflow-x: hidden;
@@ -39,11 +47,10 @@
 .app-header {
   background: linear-gradient(135deg, var(--primary-navy) 0%, var(--primary-navy-dark) 100%);
   color: #FFFFFF;
-  padding: 1rem 2rem;
+  padding: 0.65rem 1.75rem;
   border-bottom: 2px solid var(--accent-gold);
   box-shadow: var(--shadow-md);
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 50;
   width: 100%;
 }
@@ -55,30 +62,34 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
 }
 
 .brand-section {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
+  gap: 0.75rem;
 }
 
 .brand-icon {
   background: var(--royal-blue);
   color: #FFFFFF;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow: 0 2px 8px rgba(37, 99, 235, 0.4);
+  flex-shrink: 0;
 }
 
 .brand-title {
-  font-size: 1.35rem;
+  font-size: 1.15rem;
   font-weight: 700;
   letter-spacing: -0.02em;
+  color: #FFFFFF;
 }
 
 .brand-badge {
@@ -93,9 +104,9 @@
 }
 
 .brand-subtitle {
-  font-size: 0.825rem;
+  font-size: 0.75rem;
   color: #94A3B8;
-  margin-top: 0.1rem;
+  margin-top: 0.05rem;
 }
 
 .header-status {
@@ -134,7 +145,7 @@
   width: 100%;
   max-width: 100%;
   margin: 0;
-  padding: 1.25rem 2rem;
+  padding: 1rem 1.75rem;
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
@@ -172,12 +183,22 @@
 /* Panel Containers */
 .panel-card {
   background: var(--card-bg);
+  color: var(--text-main);
   border: 1px solid var(--card-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   padding: 1.25rem;
   min-width: 0;
   overflow: hidden;
+}
+
+.panel-card h1,
+.panel-card h2,
+.panel-card h3,
+.panel-card h4,
+.panel-card h5,
+.panel-card h6 {
+  color: #0F172A;
 }
 
 .panel-header {
@@ -778,12 +799,22 @@
 
 .slide-card {
   background: #FFFFFF;
+  color: #0F172A;
   border: 1px solid var(--card-border);
   border-radius: var(--radius-md);
   padding: 1.25rem;
   box-shadow: var(--shadow-sm);
   position: relative;
   transition: border-color 0.15s;
+}
+
+.slide-card h1,
+.slide-card h2,
+.slide-card h3,
+.slide-card h4,
+.slide-card h5,
+.slide-card h6 {
+  color: #0F172A;
 }
 
 .slide-card:hover {
@@ -863,18 +894,18 @@
 }
 
 .speaker-notes-box {
-  background: #F8FAFC;
+  background: #F1F5F9;
   border-left: 3px solid var(--accent-gold);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   padding: 0.5rem 0.75rem;
   margin-top: 0.6rem;
   font-size: 0.775rem;
-  color: var(--text-muted);
+  color: #1E293B;
 }
 
 .speaker-notes-title {
   font-weight: 700;
-  color: var(--accent-gold);
+  color: #B45309;
   margin-bottom: 0.2rem;
   text-transform: uppercase;
   font-size: 0.675rem;
@@ -887,9 +918,12 @@
   font-size: 1rem;
   font-weight: 700;
   padding: 0.4rem 0.6rem;
-  border: 1px solid var(--royal-blue);
+  border: 1.5px solid var(--royal-blue);
   border-radius: var(--radius-sm);
   margin-bottom: 0.65rem;
+  background: #FFFFFF;
+  color: #0F172A;
+  box-sizing: border-box;
 }
 
 .edit-bullet-row {
@@ -904,10 +938,17 @@
   font-size: 0.825rem;
   border: 1px solid var(--card-border);
   border-radius: var(--radius-sm);
+  background: #FFFFFF;
+  color: #0F172A;
+  box-sizing: border-box;
 }
 
-.edit-prefix-input:focus, .edit-text-input:focus {
+.edit-title-input:focus, .edit-prefix-input:focus, .edit-text-input:focus {
   border-color: var(--royal-blue);
+  background: #FFFFFF;
+  color: #0F172A;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
 }
 
 .save-plan-btn {
@@ -2134,42 +2175,52 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 1.75rem;
-  padding: 0.5rem 0 3.5rem;
+  gap: 1.25rem;
+  padding: 0.25rem 0 2.5rem;
 }
 
 /* PowerPoint Home Hero Banner */
 .ppt-new-hero {
-  padding: 0.75rem 0.25rem;
-  border-bottom: 1px solid var(--card-border);
+  padding: 0.35rem 0.25rem 0.65rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .ppt-hero-title {
-  font-size: 2rem;
-  font-weight: 800;
-  color: var(--primary-navy);
-  letter-spacing: -0.03em;
-  margin: 0 0 0.45rem 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: #F8FAFC;
+  letter-spacing: -0.02em;
+  margin: 0 0 0.25rem 0;
 }
 
 .ppt-hero-subtitle {
-  font-size: 0.95rem;
-  color: var(--text-muted);
+  font-size: 0.85rem;
+  color: #94A3B8;
   max-width: 880px;
-  line-height: 1.55;
+  line-height: 1.5;
   margin: 0;
 }
 
 /* Full-Width Section Cards */
 .ppt-section-card {
   background: #FFFFFF;
+  color: #0F172A;
   border: 1px solid var(--card-border);
   border-radius: var(--radius-lg);
-  padding: 1.5rem 1.85rem;
+  padding: 1.25rem 1.5rem;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 6px 16px rgba(15, 23, 42, 0.02);
   transition: all 0.2s ease;
   width: 100%;
   box-sizing: border-box;
+}
+
+.ppt-section-card h1,
+.ppt-section-card h2,
+.ppt-section-card h3,
+.ppt-section-card h4,
+.ppt-section-card h5,
+.ppt-section-card h6 {
+  color: #0F172A;
 }
 
 .ppt-section-card:hover {

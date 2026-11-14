@@ -17,6 +17,15 @@ export const verifyOtp = async (otpData) => {
 
   return response.data;
 };
+
+export const resendOtp = async (email) => {
+  const response = await API.post(
+    `/auth/resend-otp?email=${encodeURIComponent(email)}`
+  );
+
+  return response.data;
+};
+
 export const loginUser = async (loginData) => {
   const response = await API.post(
     "/auth/login",

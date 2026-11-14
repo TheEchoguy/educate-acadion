@@ -22,13 +22,20 @@ public class EmailSenderService {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(from);
             message.setTo(to);
-            message.setSubject("Acadion OTP Verification");
+            message.setSubject("Acadion Account Verification - OTP");
             message.setText(
-                    "Your OTP for Acadion account verification is: "
-                            + otp
-                            + "\n\nThis OTP is valid for 10 minutes."
+                    "Dear User,\n\n"
+                            + "Thank you for registering on Acadion.\n\n"
+                            + "Your One-Time Password (OTP) for account verification is:\n\n"
+                            + "    " + otp + "\n\n"
+                            + "This OTP is valid for 10 minutes.\n"
+                            + "Please enter this OTP on the verification page to verify your institutional email address.\n\n"
+                            + "If you did not initiate this request, please disregard this email.\n\n"
+                            + "Best regards,\n"
+                            + "Acadion Academic Portal"
             );
             mailSender.send(message);
+            System.out.println("[EmailSenderService] Verification OTP successfully emailed to: " + to);
         } catch (Exception e) {
             System.err.println("[EmailSenderService] Failed to send OTP email to " + to + ": " + e.getMessage());
             System.out.println("==================================================");
@@ -37,36 +44,68 @@ public class EmailSenderService {
         }
     }
 
-    public void sendApprovalEmail(String to) {
+    public void sendApprovalEmail(String to, String name, String role) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(from);
             message.setTo(to);
-            message.setSubject("Acadion Account Approved");
+            message.setSubject("Acadion Account Approved - Welcome Aboard!");
+
+            String displayName = (name != null && !name.trim().isEmpty()) ? name.trim() : "Acadion Member";
+            String roleStr = (role != null && !role.trim().isEmpty()) ? role.trim() : "User";
+
             message.setText(
-                    "Your Acadion account has been approved by admin.\n\n"
-                            + "You can now login to the system."
+                    "Dear " + displayName + ",\n\n"
+                            + "Great news! Your Acadion " + roleStr + " account has been reviewed and APPROVED by the Administrator.\n\n"
+                            + "You can now log in to the Acadion Portal using your registered email and password:\n"
+                            + "Portal URL: http://localhost:5173/login\n\n"
+                            + "Account Details:\n"
+                            + "• Name: " + displayName + "\n"
+                            + "• Email: " + to + "\n"
+                            + "• Role: " + roleStr + "\n"
+                            + "• Status: Approved & Active\n\n"
+                            + "Thank you for joining Acadion!\n\n"
+                            + "Best regards,\n"
+                            + "Acadion Administration Team"
             );
             mailSender.send(message);
+            System.out.println("[EmailSenderService] Account Approval email successfully sent to: " + to);
         } catch (Exception e) {
             System.err.println("[EmailSenderService] Failed to send Approval email to " + to + ": " + e.getMessage());
         }
     }
 
-    public void sendRejectEmail(String to) {
+    public void sendApprovalEmail(String to) {
+        sendApprovalEmail(to, "User", null);
+    }
+
+    public void sendRejectEmail(String to, String name, String reason) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(from);
             message.setTo(to);
-            message.setSubject("Acadion Account Rejected");
+            message.setSubject("Acadion Registration Status - Update");
+
+            String displayName = (name != null && !name.trim().isEmpty()) ? name.trim() : "Applicant";
+
             message.setText(
-                    "Your Acadion registration has been rejected by admin.\n\n"
-                            + "Please register again with correct details."
+                    "Dear " + displayName + ",\n\n"
+                            + "Thank you for your application to Acadion.\n\n"
+                            + "After reviewing your registration, the Administrator has rejected the request.\n"
+                            + (reason != null && !reason.trim().isEmpty() ? "Reason: " + reason.trim() + "\n\n" : "\n")
+                            + "You may register again with verified institutional details or contact your institution administrator.\n\n"
+                            + "Best regards,\n"
+                            + "Acadion Administration Team"
             );
             mailSender.send(message);
+            System.out.println("[EmailSenderService] Account Rejection email sent to: " + to);
         } catch (Exception e) {
             System.err.println("[EmailSenderService] Failed to send Reject email to " + to + ": " + e.getMessage());
         }
+    }
+
+    public void sendRejectEmail(String to) {
+        sendRejectEmail(to, "Applicant", "Invalid or incomplete details");
     }
 
     public void sendEvaluationResultEmail(

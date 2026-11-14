@@ -167,7 +167,10 @@ export interface ThemeOption {
 
 export interface LayoutOption {
   id: string;
+  name?: string;
   display_name: string;
+  badge?: string;
   description: string;
-  recommended_for: string;
+  recommended_for?: string;
+  icon?: string;
 }
