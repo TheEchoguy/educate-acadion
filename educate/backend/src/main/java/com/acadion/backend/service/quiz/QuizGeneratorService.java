@@ -182,46 +182,49 @@ public class QuizGeneratorService {
     private GeneratedQuizResponse callOpenRouter(GenerateQuizRequest request) throws Exception {
         String prompt = buildPrompt(request);
 
-        Map<String, Object> bodyMap = new HashMap<>();
-        String effectiveModel = openrouterModel != null && !openrouterModel.isBlank() ? openrouterModel : "google/gemini-2.5-flash-lite";
-        bodyMap.put("model", effectiveModel);
-        bodyMap.put("messages", List.of(
-                Map.of(
-                        "role", "system",
-                        "content", "You are an expert university professor and exam controller. Your task is to generate rigorous, curriculum-aligned multiple-choice questions (MCQs) for academic assessments. Always return pure, valid JSON with no markdown wrapping."
-                ),
-                Map.of(
-                        "role", "user",
-                        "content", prompt
-                )
-        ));
-        int targetTokens = Math.max(1200, Math.min(4000, (request.getQuestionCount() != null ? request.getQuestionCount() : 5) * 400));
-        bodyMap.put("max_tokens", targetTokens);
-        bodyMap.put("temperature", 0.3);
+        List<String> candidateModels = new ArrayList<>();
+        if (openrouterModel != null && !openrouterModel.isBlank()
+                && !"openrouter/free".equals(openrouterModel.trim())
+                && !"inclusionai/ling-3.2-flash:free".equals(openrouterModel.trim())) {
+            candidateModels.add(openrouterModel.trim());
+        }
+        for (String m : List.of(
+                "nvidia/nemotron-3.5-lightning:free",
+                "nvidia/nemotron-3-ultra-550b-a55b:free",
+                "nvidia/nemotron-3.5-super-vl:free",
+                "openrouter/free"
+        )) {
+            if (!candidateModels.contains(m)) {
+                candidateModels.add(m);
+            }
+        }
 
-        String jsonBody = objectMapper.writeValueAsString(bodyMap);
+        int qCount = request.getQuestionCount() != null ? request.getQuestionCount() : 5;
+        int targetTokens = Math.max(2000, Math.min(8000, qCount * 550));
+        Exception lastParseError = null;
+        HttpResponse<String> lastResponse = null;
 
-        HttpRequest httpRequest = HttpRequest.newBuilder()
-                .uri(URI.create(openrouterUrl))
-                .header("Authorization", "Bearer " + openrouterKey)
-                .header("Content-Type", "application/json")
-                .header("HTTP-Referer", "http://localhost:8080")
-                .header("X-Title", "Acadion Quiz Generator")
-                .timeout(Duration.ofSeconds(timeoutSeconds))
-                .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
-                .build();
-
-        log.info("Sending quiz generation request to OpenRouter (model: {}, questions: {})...", effectiveModel, request.getQuestionCount());
-
-        HttpResponse<String> response = sendWithBoundedRetry(httpRequest);
-
-        // If configured model is deprecated/unavailable on OpenRouter (404), fallback to active model
-        if (response.statusCode() == 404 && !"google/gemini-2.5-flash-lite".equals(effectiveModel)) {
-            log.warn("Model '{}' not found on OpenRouter (404). Attempting fallback to 'google/gemini-2.5-flash-lite'...", effectiveModel);
-            effectiveModel = "google/gemini-2.5-flash-lite";
+        for (String effectiveModel : candidateModels) {
+            Map<String, Object> bodyMap = new HashMap<>();
             bodyMap.put("model", effectiveModel);
-            jsonBody = objectMapper.writeValueAsString(bodyMap);
-            httpRequest = HttpRequest.newBuilder()
+            bodyMap.put("messages", List.of(
+                    Map.of(
+                            "role", "system",
+                            "content", "You are an expert university professor and exam controller. Your task is to generate rigorous, curriculum-aligned multiple-choice questions (MCQs) for academic assessments. Always return pure, valid JSON with no markdown wrapping."
+                    ),
+                    Map.of(
+                            "role", "user",
+                            "content", prompt
+                    )
+            ));
+            bodyMap.put("max_tokens", targetTokens);
+            bodyMap.put("temperature", 0.3);
+            // Disable hidden reasoning tokens so free models emit complete JSON directly without truncating
+            bodyMap.put("reasoning", Map.of("enabled", false));
+
+            String jsonBody = objectMapper.writeValueAsString(bodyMap);
+
+            HttpRequest httpRequest = HttpRequest.newBuilder()
                     .uri(URI.create(openrouterUrl))
                     .header("Authorization", "Bearer " + openrouterKey)
                     .header("Content-Type", "application/json")
@@ -230,26 +233,62 @@ public class QuizGeneratorService {
                     .timeout(Duration.ofSeconds(timeoutSeconds))
                     .POST(HttpRequest.BodyPublishers.ofString(jsonBody))
                     .build();
-            response = sendWithBoundedRetry(httpRequest);
+
+            log.info("Sending quiz generation request to OpenRouter (model: {}, questions: {}, max_tokens: {})...", effectiveModel, qCount, targetTokens);
+
+            HttpResponse<String> response = sendWithBoundedRetry(httpRequest);
+            lastResponse = response;
+
+            if (response.statusCode() == 401) {
+                return GeneratedQuizResponse.builder()
+                        .success(false)
+                        .errorCode("OPENROUTER_AUTH_FAILED")
+                        .error("OpenRouter authentication failed. Please verify that your OPENROUTER_API_KEY is valid.")
+                        .build();
+            }
+
+            if (response.statusCode() == 402) {
+                return GeneratedQuizResponse.builder()
+                        .success(false)
+                        .errorCode("OPENROUTER_INSUFFICIENT_CREDITS")
+                        .error("OpenRouter credit quota exceeded for this model. Please check credits at https://openrouter.ai/settings/credits.")
+                        .build();
+            }
+
+            if (response.statusCode() != 200) {
+                log.warn("OpenRouter model '{}' returned status {}. Trying next fallback model...", effectiveModel, response.statusCode());
+                continue;
+            }
+
+            try {
+                JsonNode root = objectMapper.readTree(response.body());
+                JsonNode choices = root.path("choices");
+                if (!choices.isArray() || choices.isEmpty()) {
+                    throw new RuntimeException("OpenRouter returned an empty choices array.");
+                }
+
+                String rawContent = choices.get(0).path("message").path("content").asText("");
+                if (rawContent.isBlank()) {
+                    throw new RuntimeException("Model returned an empty content message.");
+                }
+
+                GeneratedQuizResponse parsed = parseAndValidateModelOutput(rawContent, request, effectiveModel);
+                if (parsed.isSuccess()) {
+                    return parsed;
+                }
+                log.warn("Model '{}' output failed validation ({}). Trying next fallback model...", effectiveModel, parsed.getError());
+                lastParseError = new RuntimeException(parsed.getError());
+            } catch (Exception ex) {
+                log.warn("Failed parsing output from model '{}': {}. Trying next fallback model...", effectiveModel, ex.getMessage());
+                lastParseError = ex;
+            }
         }
 
-        if (response.statusCode() == 401) {
-            return GeneratedQuizResponse.builder()
-                    .success(false)
-                    .errorCode("OPENROUTER_AUTH_FAILED")
-                    .error("OpenRouter authentication failed. Please verify that your OPENROUTER_API_KEY is valid.")
-                    .build();
+        if (lastParseError != null) {
+            throw lastParseError;
         }
 
-        if (response.statusCode() == 402) {
-            return GeneratedQuizResponse.builder()
-                    .success(false)
-                    .errorCode("OPENROUTER_INSUFFICIENT_CREDITS")
-                    .error("OpenRouter credit quota exceeded for this model. Please check credits at https://openrouter.ai/settings/credits.")
-                    .build();
-        }
-
-        if (response.statusCode() == 429) {
+        if (lastResponse != null && lastResponse.statusCode() == 429) {
             return GeneratedQuizResponse.builder()
                     .success(false)
                     .errorCode("OPENROUTER_RATE_LIMITED")
@@ -257,28 +296,11 @@ public class QuizGeneratorService {
                     .build();
         }
 
-        if (response.statusCode() != 200) {
-            log.error("OpenRouter returned error status {}: {}", response.statusCode(), response.body());
-            return GeneratedQuizResponse.builder()
-                    .success(false)
-                    .errorCode("OPENROUTER_HTTP_ERROR")
-                    .error("OpenRouter provider returned status " + response.statusCode() + ". Please try again.")
-                    .build();
-        }
-
-        // Parse LLM response
-        JsonNode root = objectMapper.readTree(response.body());
-        JsonNode choices = root.path("choices");
-        if (!choices.isArray() || choices.isEmpty()) {
-            throw new RuntimeException("OpenRouter returned an empty choices array.");
-        }
-
-        String rawContent = choices.get(0).path("message").path("content").asText("");
-        if (rawContent.isBlank()) {
-            throw new RuntimeException("Model returned an empty content message.");
-        }
-
-        return parseAndValidateModelOutput(rawContent, request, effectiveModel);
+        return GeneratedQuizResponse.builder()
+                .success(false)
+                .errorCode("OPENROUTER_HTTP_ERROR")
+                .error("OpenRouter provider returned status " + (lastResponse != null ? lastResponse.statusCode() : 0) + ". Please try again.")
+                .build();
     }
 
     /**

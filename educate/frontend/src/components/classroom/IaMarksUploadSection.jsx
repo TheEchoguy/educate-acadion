@@ -90,26 +90,56 @@ const IaMarksUploadSection = ({ classroomId, classroomName, enrolledStudents = [
     }
   }, [iaRecords]);
 
-  // Combine roster from enrolledStudents and any existing records + default test members
+  // Build roster STRICTLY from actual classroom enrolled students (no hardcoded dummy users)
+  // Always prefer real names over generic "Student" placeholders.
+  const isRealName = (n) => {
+    if (!n || typeof n !== "string") return false;
+    const low = n.trim().toLowerCase();
+    return low.length > 0 && low !== "student" && low !== "student candidate" && !low.startsWith("student (");
+  };
+
   const getRoster = () => {
     const map = new Map();
     if (enrolledStudents && enrolledStudents.length > 0) {
       enrolledStudents.forEach((st) => {
         const u = (st.usn || "").trim().toUpperCase();
-        if (u) map.set(u, { usn: u, name: st.name || "Student" });
-      });
-    }
-    if (iaRecords && iaRecords.length > 0) {
-      iaRecords.forEach((r) => {
-        const u = (r.usn || "").trim().toUpperCase();
-        if (u && !map.has(u)) {
-          map.set(u, { usn: u, name: r.studentName || "Student" });
+        const candidateName = st.name || st.studentName || st.fullName || "";
+        if (u) {
+          map.set(u, { usn: u, name: isRealName(candidateName) ? candidateName.trim() : "" });
         }
       });
     }
-    if (!map.has("1DB21CS001")) map.set("1DB21CS001", { usn: "1DB21CS001", name: "John Doe" });
-    if (!map.has("1DB23CS192")) map.set("1DB23CS192", { usn: "1DB23CS192", name: "Santhosh" });
-    return Array.from(map.values());
+    // Enrich missing/generic names from IA records for enrolled students ONLY
+    if (iaRecords && iaRecords.length > 0) {
+      iaRecords.forEach((r) => {
+        const u = (r.usn || "").trim().toUpperCase();
+        const recName = r.studentName || "";
+        if (u && map.has(u) && !isRealName(map.get(u).name) && isRealName(recName)) {
+          map.set(u, { usn: u, name: recName.trim() });
+        } else if (u && map.size === 0 && (r.attendanceStatus === "P" || r.enrolledInClassroom)) {
+          map.set(u, { usn: u, name: isRealName(recName) ? recName.trim() : `Student (${u})` });
+        }
+      });
+    }
+    return Array.from(map.values()).map((entry) => ({
+      usn: entry.usn,
+      name: isRealName(entry.name) ? entry.name : `Student (${entry.usn})`,
+    }));
+  };
+
+  const enrolledUsnSet = new Set(
+    (enrolledStudents || [])
+      .map((st) => (st.usn || "").trim().toUpperCase())
+      .filter(Boolean)
+  );
+
+  const isRecordPresent = (r) => {
+    if (!r) return false;
+    if (r.attendanceStatus === "P") return true;
+    if (r.attendanceStatus === "A") return false;
+    if (typeof r.enrolledInClassroom === "boolean") return r.enrolledInClassroom;
+    const u = (r.usn || "").trim().toUpperCase();
+    return enrolledUsnSet.has(u);
   };
 
   const activeQuestions =
@@ -1739,14 +1769,14 @@ const IaMarksUploadSection = ({ classroomId, classroomName, enrolledStudents = [
                     padding: "8px 18px",
                     fontSize: "0.88rem",
                   }}
-                  title="Confirm and publish these marks so students can view them on their dashboard"
+                  title="Confirm and publish marks for all Present (P) enrolled students so they can view them on their dashboard"
                 >
                   {isPublishing ? (
                     <>
                       <span className="ia-spinner" /> Updating...
                     </>
                   ) : (
-                    <>📢 Publish All Students</>
+                    <>📢 Publish Present (P) Students ({filteredRecords.filter(isRecordPresent).length})</>
                   )}
                 </button>
 
@@ -1827,6 +1857,7 @@ const IaMarksUploadSection = ({ classroomId, classroomName, enrolledStudents = [
                   <th>#</th>
                   <th>USN</th>
                   <th>Student Name</th>
+                  <th style={{ textAlign: "center" }}>Match</th>
                   {activeQuestions.map((q) => (
                     <th key={q.code}>{q.code.toUpperCase()}</th>
                   ))}
@@ -1841,14 +1872,50 @@ const IaMarksUploadSection = ({ classroomId, classroomName, enrolledStudents = [
                   const q = r.questionMarks || {};
                   const isEditing = Boolean(editingStudents[r.usn]);
                   const isPub = Boolean(r.published || r.isPublished);
+                  const isPresent = isRecordPresent(r);
 
                   return (
-                    <tr key={r.id || r.usn} style={{ background: isEditing ? "rgba(37, 99, 235, 0.08)" : undefined }}>
+                    <tr key={r.id || r.usn} style={{ background: isEditing ? "rgba(37, 99, 235, 0.08)" : (!isPresent ? "rgba(15, 23, 42, 0.45)" : undefined), opacity: isPresent ? 1 : 0.78 }}>
                       <td className="cell-muted">{idx + 1}</td>
                       <td>
                         <strong className="usn-tag">{r.usn}</strong>
                       </td>
                       <td className="name-cell">{r.studentName}</td>
+                      <td style={{ textAlign: "center" }}>
+                        {isPresent ? (
+                          <span
+                            title="Present — USN matched an enrolled student in this classroom"
+                            style={{
+                              display: "inline-block",
+                              padding: "2px 9px",
+                              borderRadius: "10px",
+                              fontSize: "0.75rem",
+                              fontWeight: 800,
+                              background: "rgba(16, 185, 129, 0.18)",
+                              color: "#34d399",
+                              border: "1px solid rgba(16, 185, 129, 0.4)",
+                            }}
+                          >
+                            P
+                          </span>
+                        ) : (
+                          <span
+                            title="Absent / Not Enrolled — USN not found in this classroom roster"
+                            style={{
+                              display: "inline-block",
+                              padding: "2px 9px",
+                              borderRadius: "10px",
+                              fontSize: "0.75rem",
+                              fontWeight: 800,
+                              background: "rgba(248, 113, 113, 0.15)",
+                              color: "#f87171",
+                              border: "1px solid rgba(248, 113, 113, 0.35)",
+                            }}
+                          >
+                            A
+                          </span>
+                        )}
+                      </td>
                       {activeQuestions.map((qItem) => {
                         if (isEditing) {
                           const currentVal = inlineMarks[r.usn]?.[qItem.code] ?? (q[qItem.code] ?? "");
@@ -1962,38 +2029,54 @@ const IaMarksUploadSection = ({ classroomId, classroomName, enrolledStudents = [
                           </div>
                         ) : (
                           <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
-                            {isPub ? (
-                              <button
-                                type="button"
-                                className="btn-preset"
-                                style={{
-                                  padding: "3px 7px",
-                                  fontSize: "0.76rem",
-                                  color: "#f87171",
-                                  borderColor: "rgba(248, 113, 113, 0.3)",
-                                  whiteSpace: "nowrap",
-                                }}
-                                onClick={() => handleToggleStudentPublish(r.usn, true)}
-                                title="Unpublish marks for this student"
-                              >
-                                [ Unpublish ]
-                              </button>
+                            {isPresent ? (
+                              isPub ? (
+                                <button
+                                  type="button"
+                                  className="btn-preset"
+                                  style={{
+                                    padding: "3px 7px",
+                                    fontSize: "0.76rem",
+                                    color: "#f87171",
+                                    borderColor: "rgba(248, 113, 113, 0.3)",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                  onClick={() => handleToggleStudentPublish(r.usn, true)}
+                                  title="Unpublish marks for this student"
+                                >
+                                  [ Unpublish ]
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn-preset"
+                                  style={{
+                                    padding: "3px 7px",
+                                    fontSize: "0.76rem",
+                                    color: "#34d399",
+                                    borderColor: "rgba(52, 211, 153, 0.3)",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                  onClick={() => handleToggleStudentPublish(r.usn, false)}
+                                  title="Publish marks to this enrolled (P) student"
+                                >
+                                  [ Publish ]
+                                </button>
+                              )
                             ) : (
-                              <button
-                                type="button"
-                                className="btn-preset"
+                              <span
                                 style={{
                                   padding: "3px 7px",
-                                  fontSize: "0.76rem",
-                                  color: "#34d399",
-                                  borderColor: "rgba(52, 211, 153, 0.3)",
+                                  fontSize: "0.72rem",
+                                  color: "#94a3b8",
+                                  border: "1px dashed rgba(148, 163, 184, 0.3)",
+                                  borderRadius: "6px",
                                   whiteSpace: "nowrap",
                                 }}
-                                onClick={() => handleToggleStudentPublish(r.usn, false)}
-                                title="Publish marks to this student"
+                                title="Only students matched in the classroom (P) can be published"
                               >
-                                [ Publish ]
-                              </button>
+                                Not in Class (A)
+                              </span>
                             )}
 
                             <button

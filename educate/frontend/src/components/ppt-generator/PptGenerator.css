@@ -2848,7 +2848,7 @@
   border: 1px solid var(--card-border);
 }
 
-.modal-header {
+.modal-container .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2857,14 +2857,14 @@
   background: #FAFAFA;
 }
 
-.modal-title {
+.modal-container .modal-title {
   font-size: 1.15rem;
   font-weight: 700;
   color: var(--primary-navy);
   margin: 0;
 }
 
-.modal-close-btn {
+.modal-container .modal-close-btn {
   background: transparent;
   border: none;
   cursor: pointer;
@@ -2876,7 +2876,7 @@
   justify-content: center;
 }
 
-.modal-close-btn:hover {
+.modal-container .modal-close-btn:hover {
   background: #F1F5F9;
   color: var(--primary-navy);
 }

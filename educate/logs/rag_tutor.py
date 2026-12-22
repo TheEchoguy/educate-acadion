@@ -741,12 +741,15 @@ STUDENT QUESTION: {query}"""
     # 2. Try OpenRouter API with active free models
     openrouter_key = os.getenv("OPENROUTER_API_KEY", "")
     if openrouter_key:
-        preferred_model = os.getenv("AI_OPENROUTER_MODEL", "inclusionai/ling-3.2-flash:free")
+        preferred_model = os.getenv("AI_OPENROUTER_MODEL", "nvidia/nemotron-3.5-lightning:free")
         openrouter_models = [
             m for m in dict.fromkeys([
                 preferred_model,
-                "inclusionai/ling-3.2-flash:free",
-            ]) if m
+                "nvidia/nemotron-3.5-lightning:free",
+                "nvidia/nemotron-3-ultra-550b-a55b:free",
+                "nvidia/nemotron-3.5-super-vl:free",
+                "openrouter/free",
+            ]) if m and m != "inclusionai/ling-3.2-flash:free"
         ]
         for or_m in openrouter_models:
             try:
@@ -764,7 +767,8 @@ STUDENT QUESTION: {query}"""
                             {"role": "user", "content": prompt}
                         ],
                         "temperature": 0.2,
-                        "max_tokens": 1500
+                        "max_tokens": 1500,
+                        "reasoning": {"enabled": False}
                     },
                     timeout=90
                 )

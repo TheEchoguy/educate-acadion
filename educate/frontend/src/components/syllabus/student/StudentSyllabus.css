@@ -299,6 +299,18 @@
   border: 1px solid rgba(245, 158, 11, 0.35);
 }
 
+.ssm-badge-partially-completed {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.ssm-badge-completed {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
 .ssm-badge-revised {
   background: rgba(16, 185, 129, 0.15);
   color: #34d399;

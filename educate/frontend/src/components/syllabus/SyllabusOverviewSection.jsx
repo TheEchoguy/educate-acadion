@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { getScheduleSummary, getLocalTodayStr } from "./syllabusScheduleUtils";
+import { getScheduleSummary, getLocalTodayStr, roundTopicHours, formatTopicHours } from "./syllabusScheduleUtils";
 import { getActivePlan } from "../../services/syllabusSchedulingService";
 
 export default function SyllabusOverviewSection({
@@ -84,9 +84,11 @@ export default function SyllabusOverviewSection({
   const circumference = 2 * Math.PI * radius; // ~301.59
   const strokeOffset = circumference - (Math.min(100, Math.max(0, coveragePercentage)) / 100) * circumference;
 
-  // Teaching hours calculations
-  const displayPlannedHours = coverage?.estimatedTotalHours ?? plannedHours;
-  const displayCompletedHours = coverage?.completedHours ?? completedHours;
+  // Teaching hours calculations - round off to positive integers for hours delivered and planned
+  const displayPlannedHours = Math.max(0, Math.round(Number(coverage?.estimatedTotalHours ?? plannedHours) || 0));
+  const displayCompletedHours = Math.max(0, Math.round(Number(coverage?.completedHours ?? completedHours) || 0));
+  const displayInProgressHours = Math.max(0, Math.round(Number(inProgressHours) || 0));
+  const displayRemainingHours = Math.max(0, displayPlannedHours - displayCompletedHours);
   const hoursPct =
     displayPlannedHours > 0
       ? Math.min(100, Math.round((displayCompletedHours / displayPlannedHours) * 100))
@@ -100,7 +102,7 @@ export default function SyllabusOverviewSection({
       moduleMap[rawUnit] = { unit: rawUnit, total: 0, completed: 0, inProgress: 0, hours: 0 };
     }
     moduleMap[rawUnit].total += 1;
-    moduleMap[rawUnit].hours += Number(item.estimatedHours || 0);
+    moduleMap[rawUnit].hours += roundTopicHours(item.estimatedHours) || 0;
     if (item.status === "COMPLETED") {
       moduleMap[rawUnit].completed += 1;
     } else if (item.status === "IN_PROGRESS") {
@@ -606,14 +608,14 @@ export default function SyllabusOverviewSection({
                 title={`Completed: ${displayCompletedHours} hrs`}
               />
             )}
-            {inProgressHours > 0 && (
+            {displayInProgressHours > 0 && (
               <div
                 style={{
-                  width: `${Math.min(100, (inProgressHours / (displayPlannedHours || 1)) * 100)}%`,
+                  width: `${Math.min(100, (displayInProgressHours / (displayPlannedHours || 1)) * 100)}%`,
                   background: "#f59e0b",
                   transition: "width 0.5s ease",
                 }}
-                title={`In-progress: ${inProgressHours} hrs`}
+                title={`In-progress: ${displayInProgressHours} hrs`}
               />
             )}
           </div>
@@ -625,12 +627,12 @@ export default function SyllabusOverviewSection({
             </div>
             <div style={{ background: "rgba(245, 158, 11, 0.08)", padding: "8px", borderRadius: 8 }}>
               <div style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Active</div>
-              <div style={{ fontSize: "1rem", fontWeight: 800, color: "#fbbf24" }}>{inProgressHours} hrs</div>
+              <div style={{ fontSize: "1rem", fontWeight: 800, color: "#fbbf24" }}>{displayInProgressHours} hrs</div>
             </div>
             <div style={{ background: "rgba(255, 255, 255, 0.05)", padding: "8px", borderRadius: 8 }}>
               <div style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Remaining</div>
               <div style={{ fontSize: "1rem", fontWeight: 800, color: "#ffffff" }}>
-                {Math.max(0, displayPlannedHours - displayCompletedHours)} hrs
+                {displayRemainingHours} hrs
               </div>
             </div>
           </div>
@@ -910,7 +912,7 @@ export default function SyllabusOverviewSection({
                 <div className="tsm-mini-item-left">
                   <span className="tsm-mini-item-title">{t.topic}</span>
                   <span className="tsm-mini-item-meta">
-                    {t.unit || "General"} • Starts: <strong>{t.plannedStartDate || "TBD"}</strong> • Est: {t.estimatedHours || 0} hrs
+                    {t.unit || "General"} • Starts: <strong>{t.plannedStartDate || "TBD"}</strong> • Est: {formatTopicHours(t.estimatedHours) || 0} hrs
                   </span>
                 </div>
                 <span className="tsm-badge tsm-badge-upcoming">Upcoming</span>

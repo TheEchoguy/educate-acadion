@@ -211,7 +211,8 @@ public class AuthService {
                 user.getEmail(),
                 user.getRole().name(),
                 user.getName(),
-                user.getUsn()
+                user.getUsn(),
+                user.getSemester()
         );
     }
 }

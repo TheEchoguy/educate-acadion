@@ -161,6 +161,16 @@ public class ClassroomController {
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
 
+    // 7b. Student Leaves Classroom (or cancels pending join request)
+    @RequestMapping(value = "/{id}/leave", method = {RequestMethod.POST, RequestMethod.DELETE})
+    public ResponseEntity<Map<String, Object>> leaveClassroom(
+            @PathVariable("id") String id,
+            Principal principal
+    ) {
+        String email = getAuthenticatedEmail(principal);
+        return ResponseEntity.ok(classroomService.leaveClassroom(id, email));
+    }
+
     // 8. Get Pending Join Requests (Teacher only)
     @GetMapping("/{id}/join-requests")
     public ResponseEntity<List<ClassroomMemberDto>> getJoinRequests(

@@ -20,6 +20,7 @@ from ai_extractor import extract_questions_with_ai, MODEL_NAME
 from pdf_reader import extract_text_from_pdf_bytes, extract_text_from_pdf_file, extract_text_from_image_bytes
 from ml_risk_xai import analyze_student_risk
 from rag_tutor import index_pdf_notes, index_module_notes, ask_study_tutor, get_indexed_modules
+from standalone_paper_extractor import extract_standalone_paper
 
 app = FastAPI(title="Acadion AI Paper Parser, ML XAI & RAG Tutor Microservice", version="1.2.0")
 
@@ -271,6 +272,20 @@ def predict_student_risk_endpoint(req: StudentRiskPredictionRequest):
     except Exception as e:
         print(f"[ML Prediction Error]: {e}")
         raise HTTPException(status_code=500, detail=f"ML Risk Prediction failed: {str(e)}")
+
+@app.post("/api/ai/standalone/parse-text")
+def standalone_parse_text_endpoint(req: TextParseRequest):
+    """
+    Isolated endpoint for Standalone Teaching Tools -> Question Papers & Evaluation Studio.
+    Zero hardcoded defaults; does not affect Classroom IA Marks Ingestion / Blueprint endpoints.
+    """
+    if not req.text or not req.text.strip():
+        raise HTTPException(status_code=400, detail="Empty text provided")
+    try:
+        return extract_standalone_paper(req.text)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Standalone extraction error: {str(e)}")
+
 
 @app.post("/api/ai/parse-text")
 def parse_text_endpoint(req: TextParseRequest):

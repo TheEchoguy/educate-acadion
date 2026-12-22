@@ -30,40 +30,43 @@ public class JwtUtil {
     }
 
     public String generateToken(
-
             String email,
-
             String role,
-
             String name,
-
             String usn
     ) {
+        return generateToken(email, role, name, usn, null);
+    }
 
-        return Jwts.builder()
-
+    public String generateToken(
+            String email,
+            String role,
+            String name,
+            String usn,
+            Integer semester
+    ) {
+        var builder = Jwts.builder()
                 .setSubject(email)
-
                 .claim("role", role)
-
                 .claim("name", name)
+                .claim("usn", usn);
 
-                .claim("usn", usn)
+        if (semester != null) {
+            builder.claim("semester", semester);
+        }
 
+        return builder
                 .setIssuedAt(new Date())
-
                 .setExpiration(
                         new Date(
                                 System.currentTimeMillis()
                                         + jwtExpiration
                         )
                 )
-
                 .signWith(
                         secretKey,
                         SignatureAlgorithm.HS256
                 )
-
                 .compact();
     }
 

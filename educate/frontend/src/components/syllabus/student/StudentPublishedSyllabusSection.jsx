@@ -1,11 +1,15 @@
 import { useState } from "react";
+import { formatTopicHours, roundTopicHours } from "../syllabusScheduleUtils";
 
 export default function StudentPublishedSyllabusSection({
   topics = [],
-  revisions = [],
+  versionNumber = null,
 }) {
   const [expandedTopicIds, setExpandedTopicIds] = useState(new Set());
   const [searchQuery, setSearchQuery] = useState("");
+
+  const completedTopicsCount = topics.filter((t) => t.status === "COMPLETED").length;
+  const teachingCoveragePct = topics.length > 0 ? Math.round((completedTopicsCount / topics.length) * 100) : 0;
 
   const toggleExpand = (topicId) => {
     setExpandedTopicIds((prev) => {
@@ -14,11 +18,6 @@ export default function StudentPublishedSyllabusSection({
       else next.add(topicId);
       return next;
     });
-  };
-
-  // Find student revision record for topic
-  const getRevisionForTopic = (topicId) => {
-    return revisions.find((r) => r.topicId === topicId);
   };
 
   const filteredTopics = topics.filter((t) => {
@@ -41,6 +40,59 @@ export default function StudentPublishedSyllabusSection({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {/* 1. TEACHING DELIVERY & REVISION PROGRESS SUMMARY CARD */}
+      {topics.length > 0 && (
+        <div
+          style={{
+            background: "linear-gradient(135deg, rgba(30, 27, 46, 0.95), rgba(15, 23, 42, 0.95))",
+            border: "1px solid rgba(56, 189, 248, 0.25)",
+            borderRadius: 14,
+            padding: "16px 20px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 16,
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 260 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+              <span style={{ fontSize: "1.1rem" }}>👨‍🏫</span>
+              <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "#ffffff" }}>
+                Faculty Teaching Delivery Status
+              </span>
+              <span
+                style={{
+                  background: teachingCoveragePct === 100 ? "rgba(16, 185, 129, 0.2)" : "rgba(56, 189, 248, 0.2)",
+                  color: teachingCoveragePct === 100 ? "#34d399" : "#38bdf8",
+                  border: `1px solid ${teachingCoveragePct === 100 ? "rgba(16, 185, 129, 0.4)" : "rgba(56, 189, 248, 0.4)"}`,
+                  padding: "2px 8px",
+                  borderRadius: 12,
+                  fontSize: "0.75rem",
+                  fontWeight: 800,
+                }}
+              >
+                {teachingCoveragePct}% Complete
+              </span>
+            </div>
+            <p style={{ margin: "0 0 8px 0", fontSize: "0.8rem", color: "#94a3b8" }}>
+              {completedTopicsCount} of {topics.length} topics taught &amp; verified by instructor {versionNumber ? `• Official Syllabus v${versionNumber}` : ""}
+            </p>
+            <div style={{ width: "100%", height: 6, background: "rgba(255, 255, 255, 0.08)", borderRadius: 3, overflow: "hidden" }}>
+              <div
+                style={{
+                  width: `${teachingCoveragePct}%`,
+                  height: "100%",
+                  background: teachingCoveragePct === 100 ? "#10b981" : "linear-gradient(90deg, #0284c7, #38bdf8)",
+                  borderRadius: 3,
+                  transition: "width 0.4s ease",
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* SEARCH TOOLBAR */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
         <input
@@ -81,7 +133,6 @@ export default function StudentPublishedSyllabusSection({
               {unitsMap[unitName].map((t) => {
                 const isExpanded = expandedTopicIds.has(t.topicId || t.id);
                 const topicId = t.topicId || t.id;
-                const rev = getRevisionForTopic(topicId);
                 const hasDetails = (t.learningObjectives && t.learningObjectives.length > 0) ||
                                    (t.learningResources && t.learningResources.length > 0) ||
                                    t.referenceMaterials;
@@ -95,10 +146,11 @@ export default function StudentPublishedSyllabusSection({
 
                           {/* Teacher Teaching Status */}
                           <span
-                            className={`ssm-badge ssm-badge-${t.status ? t.status.toLowerCase().replace("_", "-") : "not-started"}`}
+                            className={`ssm-badge ssm-badge-${t.status ? t.status.toLowerCase().replace(/_/g, "-") : "not-started"}`}
                             title="Faculty teaching progress"
                           >
-                            Faculty: {t.status ? t.status.replace("_", " ") : "NOT STARTED"}
+                            {t.status === "COMPLETED" ? "✓ " : t.status === "IN_PROGRESS" ? "⚡ " : ""}
+                            Faculty: {t.status ? t.status.replace(/_/g, " ") : "NOT STARTED"}
                           </span>
                         </div>
 
@@ -106,7 +158,7 @@ export default function StudentPublishedSyllabusSection({
 
                         <div className="ssm-meta-tags-row" style={{ marginTop: 8 }}>
                           {t.estimatedHours && (
-                            <span className="ssm-meta-pill">⏱️ {t.estimatedHours} hrs</span>
+                            <span className="ssm-meta-pill">⏱️ {formatTopicHours(t.estimatedHours)} {roundTopicHours(t.estimatedHours) === 1 ? "hr" : "hrs"}</span>
                           )}
                           {t.plannedStartDate && (
                             <span className="ssm-meta-pill">
@@ -122,39 +174,18 @@ export default function StudentPublishedSyllabusSection({
                         </div>
                       </div>
 
-                      {/* Student's Personal Status Indicator & Quick Toggle */}
-                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>My Revision:</span>
-                          <span
-                            className={`ssm-badge ssm-badge-${rev?.revisionStatus ? rev.revisionStatus.toLowerCase().replace("_", "-") : "not-started"}`}
-                          >
-                            {rev?.revisionStatus ? rev.revisionStatus.replace("_", " ") : "NOT STARTED"}
-                          </span>
-                        </div>
-
-                        {rev?.understandingStatus && rev.understandingStatus !== "NOT_ASSESSED" && (
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>Understanding:</span>
-                            <span
-                              className={`ssm-badge ssm-badge-${rev.understandingStatus.toLowerCase().replace("_", "-")}`}
-                            >
-                              {rev.understandingStatus.replace("_", " ")}
-                            </span>
-                          </div>
-                        )}
-
-                        {hasDetails && (
+                      {hasDetails && (
+                        <div style={{ display: "flex", alignItems: "center" }}>
                           <button
                             type="button"
                             className="ssm-subtab-btn"
-                            style={{ padding: "4px 8px", fontSize: "0.75rem", marginTop: 4 }}
+                            style={{ padding: "6px 12px", fontSize: "0.78rem" }}
                             onClick={() => toggleExpand(topicId)}
                           >
                             {isExpanded ? "Hide Details ▲" : "View Objectives & Links ▼"}
                           </button>
-                        )}
-                      </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* EXPANDED DETAILS: OBJECTIVES & SAFE EXTERNAL LINKS */}

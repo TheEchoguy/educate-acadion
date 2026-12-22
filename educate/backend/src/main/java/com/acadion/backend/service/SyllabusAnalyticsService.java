@@ -147,8 +147,8 @@ public class SyllabusAnalyticsService {
                     .inProgressTopics(inProgressTopics)
                     .notStartedTopics(notStartedTopics)
                     .coveragePercentage(coveragePct)
-                    .estimatedTotalHours(roundDouble(estimatedTotalHours))
-                    .completedHours(roundDouble(completedHours))
+                    .estimatedTotalHours(roundHours(estimatedTotalHours))
+                    .completedHours(roundHours(completedHours))
                     .upcomingTopicsCount(upcomingCount)
                     .overdueTopicsCount(overdueCount)
                     .unscheduledTopicsCount(unscheduledCount)
@@ -224,8 +224,8 @@ public class SyllabusAnalyticsService {
                 .inProgressTopics(inProgressTopics)
                 .notStartedTopics(notStartedTopics)
                 .coveragePercentage(coveragePct)
-                .estimatedTotalHours(roundDouble(estimatedTotalHours))
-                .completedHours(roundDouble(completedHours))
+                .estimatedTotalHours(roundHours(estimatedTotalHours))
+                .completedHours(roundHours(completedHours))
                 .upcomingTopicsCount(upcomingCount)
                 .overdueTopicsCount(overdueCount)
                 .unscheduledTopicsCount(unscheduledCount)
@@ -730,6 +730,10 @@ public class SyllabusAnalyticsService {
 
         throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                 "Access denied: You are not authorized to view the syllabus for this classroom");
+    }
+
+    private Double roundHours(double val) {
+        return (double) Math.max(0, Math.round(val));
     }
 
     private Double roundDouble(double val) {

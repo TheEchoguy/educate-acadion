@@ -239,6 +239,56 @@ public class ClassroomService {
     }
 
     // =========================================================================
+    // 3b. LEAVE CLASSROOM (Authenticated Student Only)
+    // =========================================================================
+    public Map<String, Object> leaveClassroom(String classroomId, String studentEmail) {
+        Classroom classroom = getExistingClassroom(classroomId);
+        User student = userRepository.findByEmail(studentEmail)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User account not found"));
+
+        if (student.getRole() != Role.STUDENT) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only students can leave a classroom. Teachers can disband it.");
+        }
+
+        String studentId = student.getId();
+        String studentUsn = student.getUsn() != null ? student.getUsn().trim() : null;
+
+        boolean membershipExisted = false;
+        Optional<ClassroomMembership> membershipOpt = classroomMembershipRepository
+                .findByClassroomIdAndStudentId(classroomId, studentId);
+        if (membershipOpt.isPresent()) {
+            classroomMembershipRepository.delete(membershipOpt.get());
+            membershipExisted = true;
+        }
+
+        boolean removedFromIds = classroom.getStudentIds() != null && classroom.getStudentIds().remove(studentId);
+        boolean removedFromSnapshot = false;
+        if (classroom.getEnrolledStudents() != null) {
+            removedFromSnapshot = classroom.getEnrolledStudents().removeIf(es ->
+                    (studentId != null && studentId.equals(es.getStudentId()))
+                            || (studentEmail != null && es.getEmail() != null && studentEmail.equalsIgnoreCase(es.getEmail()))
+                            || (studentUsn != null && es.getUsn() != null && studentUsn.equalsIgnoreCase(es.getUsn()))
+            );
+        }
+
+        if (!membershipExisted && !removedFromIds && !removedFromSnapshot) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "You are not currently enrolled in this classroom");
+        }
+
+        classroom.setUpdatedAt(LocalDateTime.now());
+        classroomRepository.save(classroom);
+
+        log.info("Student {} ({}) left classroom '{}' (ID: {})", student.getEmail(), studentUsn, classroom.getName(), classroomId);
+
+        return Map.of(
+                "success", true,
+                "message", "Left classroom '" + classroom.getName() + "' successfully",
+                "classroomId", classroomId,
+                "studentId", studentId
+        );
+    }
+
+    // =========================================================================
     // 4. ADD SINGLE STUDENT (Teacher Only)
     // =========================================================================
     public Map<String, Object> addStudent(String classroomId, com.acadion.backend.dto.classroom.AddStudentRequest request, String teacherEmail) {

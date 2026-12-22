@@ -71,6 +71,20 @@ public class StudentIaMarksRecord {
     @Builder.Default
     private boolean published = false;
 
+    /**
+     * Attendance / classroom enrollment match status for the extracted marks row:
+     * "P" = Present (matched an enrolled student USN in the classroom)
+     * "A" = Absent / Not in classroom (extracted USN did not match any enrolled student)
+     */
+    @Builder.Default
+    private String attendanceStatus = "P";
+
+    /**
+     * Whether this USN matches an active enrolled student in the classroom.
+     */
+    @Builder.Default
+    private boolean enrolledInClassroom = true;
+
     private Instant publishedAt;
 
     @Builder.Default

@@ -53,6 +53,26 @@ export const classifyTopicSchedule = (item, todayStr = getLocalTodayStr()) => {
 };
 
 /**
+ * Rounds topic hours to clean increments (0.5, 1.0, 1.5, 2.0 hrs).
+ */
+export const roundTopicHours = (val) => {
+  if (val === null || val === undefined || val === "" || isNaN(Number(val))) return null;
+  const num = Number(val);
+  if (num <= 0) return 0;
+  // Round to nearest 0.5 (e.g., 1.142857 -> 1, 1.28 -> 1.5)
+  return Math.max(0.5, Math.round(num * 2) / 2);
+};
+
+/**
+ * Formats topic hours cleanly as string (e.g. "1", "1.5", "2").
+ */
+export const formatTopicHours = (val) => {
+  const rounded = roundTopicHours(val);
+  if (rounded === null || rounded === undefined) return "";
+  return String(rounded);
+};
+
+/**
  * Computes grouped arrays and counts from an array of syllabus items.
  */
 export const getScheduleSummary = (items = [], todayStr = getLocalTodayStr()) => {
@@ -74,9 +94,9 @@ export const getScheduleSummary = (items = [], todayStr = getLocalTodayStr()) =>
   const overdueCount = overdue.length;
   const unscheduledCount = unscheduled.length;
 
-  const plannedHours = items.reduce((acc, curr) => acc + (Number(curr.estimatedHours) || 0), 0);
-  const completedHours = completed.reduce((acc, curr) => acc + (Number(curr.estimatedHours) || 0), 0);
-  const inProgressHours = inProgress.reduce((acc, curr) => acc + (Number(curr.estimatedHours) || 0), 0);
+  const plannedHours = items.reduce((acc, curr) => acc + (roundTopicHours(curr.estimatedHours) || 0), 0);
+  const completedHours = completed.reduce((acc, curr) => acc + (roundTopicHours(curr.estimatedHours) || 0), 0);
+  const inProgressHours = inProgress.reduce((acc, curr) => acc + (roundTopicHours(curr.estimatedHours) || 0), 0);
 
   const coveragePercentage = totalTopics > 0
     ? Math.round((completedCount / totalTopics) * 1000) / 10
@@ -95,9 +115,9 @@ export const getScheduleSummary = (items = [], todayStr = getLocalTodayStr()) =>
     upcomingCount,
     overdueCount,
     unscheduledCount,
-    plannedHours: Math.round(plannedHours * 10) / 10,
-    completedHours: Math.round(completedHours * 10) / 10,
-    inProgressHours: Math.round(inProgressHours * 10) / 10,
+    plannedHours: Math.max(0, Math.round(plannedHours)),
+    completedHours: Math.max(0, Math.round(completedHours)),
+    inProgressHours: Math.max(0, Math.round(inProgressHours)),
     coveragePercentage,
   };
 };

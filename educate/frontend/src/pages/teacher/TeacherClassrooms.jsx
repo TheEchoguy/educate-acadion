@@ -296,9 +296,9 @@ function TeacherClassrooms() {
                     type="button"
                     className="btn-card-action btn-card-delete"
                     onClick={(e) => handleDeleteOpen(cls, e)}
-                    title="Delete Classroom"
+                    title="Disband & Delete Classroom"
                   >
-                    🗑️ Delete
+                    🚫 Disband
                   </button>
                 </div>
 
@@ -685,7 +685,7 @@ function TeacherClassrooms() {
         <div className="modal-backdrop">
           <div className="modal-content-card modal-delete-confirm">
             <div className="modal-header">
-              <h2>⚠️ Delete Classroom</h2>
+              <h2>⚠️ Disband Classroom</h2>
               <button
                 type="button"
                 className="modal-close-btn"
@@ -697,13 +697,13 @@ function TeacherClassrooms() {
 
             <div className="delete-modal-body">
               <p>
-                Are you sure you want to permanently delete the classroom:
+                Are you sure you want to permanently disband the classroom:
               </p>
               <div className="delete-classroom-highlight">
                 <strong>{deleteModalClassroom.name}</strong> ({deleteModalClassroom.courseCode || deleteModalClassroom.subjectCode})
               </div>
               <p className="delete-warning-text">
-                This will delete the classroom and all associated student enrollments and records. This action cannot be undone.
+                This will disband the classroom and remove all associated student enrollments and records. This action cannot be undone.
               </p>
             </div>
 
@@ -721,7 +721,7 @@ function TeacherClassrooms() {
                 onClick={handleDeleteConfirm}
                 disabled={deleting}
               >
-                {deleting ? "Deleting..." : "Yes, Delete Classroom"}
+                {deleting ? "Disbanding..." : "Yes, Disband Classroom"}
               </button>
             </div>
           </div>

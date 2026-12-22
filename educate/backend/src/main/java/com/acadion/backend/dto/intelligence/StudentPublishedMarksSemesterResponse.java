@@ -32,6 +32,7 @@ public class StudentPublishedMarksSemesterResponse {
         private String courseCode;
         private String courseName;
         private String facultyName;
+        @com.fasterxml.jackson.annotation.JsonProperty("isPublished")
         private boolean isPublished;
         private List<PublishedIaItemDTO> publishedIAs;
         private double totalScaledCieSecured;

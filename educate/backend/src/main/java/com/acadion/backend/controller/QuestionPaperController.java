@@ -19,6 +19,22 @@ public class QuestionPaperController {
     private final QuestionPaperService questionPaperService;
 
     @PostMapping(
+            value = "/preview",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE
+    )
+    public ResponseEntity<?> previewPaper(
+            @RequestParam("file") MultipartFile file
+    ) {
+        try {
+            QuestionPaper preview = questionPaperService.previewPaper(file);
+            return ResponseEntity.ok(preview);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest()
+                    .body("Preview extraction failed: " + e.getMessage());
+        }
+    }
+
+    @PostMapping(
             value = "/upload",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE
     )
@@ -26,12 +42,15 @@ public class QuestionPaperController {
             @RequestParam("file") MultipartFile file,
             @RequestParam(required = false) String paperId,
             @RequestParam(required = false) String subject,
+            @RequestParam(required = false) String courseCode,
+            @RequestParam(required = false) String semester,
+            @RequestParam(required = false) String examName,
             @RequestParam(required = false) Integer internalNo
     ) {
 
         try {
             QuestionPaper paper = questionPaperService
-                    .uploadPaper(file, paperId, subject, internalNo);
+                    .uploadPaper(file, paperId, subject, courseCode, semester, examName, internalNo);
             return ResponseEntity.ok(paper);
         } catch (Exception e) {
             return ResponseEntity.badRequest()
@@ -187,7 +206,9 @@ public class QuestionPaperController {
             try {
                 QuestionPaper p = questionPaperService.getPaper(paperId);
                 if (p != null && p.getCreatedBy() != null && !p.getCreatedBy().isBlank()) {
-                    if (!p.getCreatedBy().equalsIgnoreCase(authentication.getName())) {
+                    String owner = p.getCreatedBy().trim();
+                    boolean isLegacyGenericOwner = "Teacher".equalsIgnoreCase(owner) || "Faculty".equalsIgnoreCase(owner) || !owner.contains("@");
+                    if (!isLegacyGenericOwner && !owner.equalsIgnoreCase(authentication.getName())) {
                         throw new org.springframework.web.server.ResponseStatusException(
                                 org.springframework.http.HttpStatus.FORBIDDEN, "You cannot modify or delete another teacher's question paper");
                     }

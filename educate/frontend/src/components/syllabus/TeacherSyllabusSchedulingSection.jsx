@@ -33,7 +33,7 @@ import "./TeacherSyllabusManagement.css";
 export default function TeacherSyllabusSchedulingSection({ classroom, onNavigateToSyllabus }) {
   const classroomId = classroom?.id;
 
-  // Subtabs: "intake" | "review" | "generate" | "calendar" | "resources" | "history"
+  // Subtabs: "intake" | "review" | "generate" | "calendar" | "history"
   const [activeTab, setActiveTab] = useState("intake");
 
   const [loading, setLoading] = useState(true);
@@ -49,14 +49,6 @@ export default function TeacherSyllabusSchedulingSection({ classroom, onNavigate
   const [uploadModuleNum] = useState(1);
   const [uploadModuleTitle, setUploadModuleTitle] = useState("");
   const [selectedFile, setSelectedFile] = useState(null);
-
-  // Dedicated Learning Resources upload state (Section K & L)
-  const [learningResourceType, setLearningResourceType] = useState("MODULE_PDF");
-  const [learningModuleNum, setLearningModuleNum] = useState(1);
-  const [learningResourceTitle, setLearningResourceTitle] = useState("");
-  const [learningResourceFile, setLearningResourceFile] = useState(null);
-  const [uploadingResource, setUploadingResource] = useState(false);
-  const [resourceUploadStatus, setResourceUploadStatus] = useState(null);
 
   // Calendar filter state
   const [selectedModuleFilter, setSelectedModuleFilter] = useState("ALL");
@@ -266,68 +258,6 @@ export default function TeacherSyllabusSchedulingSection({ classroom, onNavigate
       toast.error(err.response?.data?.message || err.message || "Document upload failed");
     } finally {
       setUploading(false);
-    }
-  };
-
-  // Dedicated Learning Resource Upload (Section K & L)
-  const handleUploadLearningResource = async (e) => {
-    e.preventDefault();
-    if (!learningResourceFile) {
-      toast.error("Please choose a file to upload");
-      return;
-    }
-    if (!learningResourceTitle.trim()) {
-      toast.error("Please enter a resource title");
-      return;
-    }
-
-    try {
-      setUploadingResource(true);
-      setResourceUploadStatus("Uploading to server...");
-      const res = await uploadDocument(
-        classroomId,
-        learningResourceFile,
-        learningResourceType,
-        learningResourceType === "MODULE_PDF" ? learningModuleNum : null,
-        learningResourceTitle.trim()
-      );
-      const vStr = res?.version ? `v${res.version}` : "v1";
-      setResourceUploadStatus(`Uploaded successfully (${vStr})`);
-      toast.success("Learning resource uploaded successfully as draft!");
-      setLearningResourceFile(null);
-      setLearningResourceTitle("");
-      const fileEl = document.getElementById("learningResourceFileInput");
-      if (fileEl) fileEl.value = "";
-      await reloadData();
-    } catch (err) {
-      console.error(err);
-      setResourceUploadStatus("Upload failed");
-      toast.error(err.response?.data?.message || err.message || "Failed to upload resource");
-    } finally {
-      setUploadingResource(false);
-    }
-  };
-
-  // Publish / Unpublish Learning Material
-  const handlePublishModule = async (docId) => {
-    try {
-      await publishModuleDocument(classroomId, docId);
-      toast.success("Learning resource published! Enrolled students can now access it.");
-      await reloadData();
-    } catch (err) {
-      console.error(err);
-      toast.error(err.response?.data?.message || err.message || "Failed to publish resource");
-    }
-  };
-
-  const handleUnpublishModule = async (docId) => {
-    try {
-      await unpublishModuleDocument(classroomId, docId);
-      toast.success("Learning resource unpublished from student view.");
-      await reloadData();
-    } catch (err) {
-      console.error(err);
-      toast.error(err.response?.data?.message || err.message || "Failed to unpublish resource");
     }
   };
 
@@ -742,7 +672,6 @@ export default function TeacherSyllabusSchedulingSection({ classroom, onNavigate
   const timetableDoc = documents.find((d) => d.documentType === "TIMETABLE");
   const calendarDoc = documents.find((d) => d.documentType === "ACADEMIC_CALENDAR");
   const syllabusDoc = documents.find((d) => d.documentType === "OFFICIAL_SYLLABUS");
-  const learningDocs = documents.filter((d) => d.documentType === "MODULE_PDF" || d.documentType === "SUPPORTING_NOTES");
 
   const hasRequiredDocs = Boolean(timetableDoc && calendarDoc && syllabusDoc);
   const inputsVerified = Boolean(inputs?.inputsVerified);
@@ -960,14 +889,6 @@ export default function TeacherSyllabusSchedulingSection({ classroom, onNavigate
           onClick={() => setActiveTab("calendar")}
         >
           📅 Teaching Calendar {sessions.length > 0 && <span className="tab-count-pill">{sessions.length}</span>}
-        </button>
-
-        <button
-          type="button"
-          className={`subtab-btn ${activeTab === "resources" ? "active" : ""}`}
-          onClick={() => setActiveTab("resources")}
-        >
-          📚 Published Learning Resources ({learningDocs.length})
         </button>
 
         <button
@@ -2465,258 +2386,7 @@ export default function TeacherSyllabusSchedulingSection({ classroom, onNavigate
           )}
 
           {/* ======================================================== */}
-          {/* TAB 5: PUBLISHED LEARNING RESOURCES                      */}
-          {/* ======================================================== */}
-          {activeTab === "resources" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-              <div
-                style={{
-                  background: "rgba(30, 27, 46, 0.7)",
-                  border: "1px solid rgba(255, 255, 255, 0.08)",
-                  borderRadius: 16,
-                  padding: "24px",
-                }}
-              >
-                <h3 style={{ margin: "0 0 6px 0", color: "#ffffff", fontSize: "1.25rem" }}>
-                  Published Module Learning Resources
-                </h3>
-                <p style={{ margin: "0 0 20px 0", color: "#94a3b8", fontSize: "0.88rem" }}>
-                  Module PDFs and learning materials are kept logically separate from planning documents.
-                  Uploading a module PDF does not automatically release it to students until you explicitly publish it.
-                </p>
-
-                {/* RESOURCE UPLOAD FORM (Section K & L: Responsive 3-Row Layout) */}
-                <form
-                  onSubmit={handleUploadLearningResource}
-                  style={{
-                    background: "rgba(0, 0, 0, 0.28)",
-                    border: "1px solid rgba(255, 255, 255, 0.08)",
-                    padding: "24px",
-                    borderRadius: 14,
-                    marginBottom: 28,
-                  }}
-                >
-                  {/* ROW 1: Resource Type and Target Module */}
-                  <div className="tsm-form-row" style={{ marginBottom: 16 }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.82rem", color: "#cbd5e1", marginBottom: 6, fontWeight: 600 }}>
-                        Resource Type <span style={{ color: "#ef4444" }}>*</span>
-                      </label>
-                      <select
-                        id="resourceTypeSelect"
-                        className="ssm-version-select tsm-form-input"
-                        value={learningResourceType}
-                        onChange={(e) => {
-                          const newType = e.target.value;
-                          setLearningResourceType(newType);
-                          if (newType === "MODULE_PDF" && !learningModuleNum && availableModules.length > 0) {
-                            setLearningModuleNum(availableModules[0].moduleNumber);
-                          }
-                        }}
-                      >
-                        <option value="MODULE_PDF">Module PDF (Topic / Unit Notes)</option>
-                        <option value="QUESTION_PAPER">Question Paper (Model / Previous Exam)</option>
-                        <option value="NOTES_STUDY_MATERIAL">Notes / Study Material</option>
-                        <option value="OFFICIAL_SYLLABUS">Subject Syllabus</option>
-                        <option value="OTHER_RESOURCE">Other Resource</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.82rem", color: "#cbd5e1", marginBottom: 6, fontWeight: 600 }}>
-                        Target Module {learningResourceType === "MODULE_PDF" ? <span style={{ color: "#ef4444" }}>*</span> : <span style={{ color: "#94a3b8" }}>(Optional / Subject-wide)</span>}
-                      </label>
-                      <select
-                        id="resourceTargetModuleSelect"
-                        className="ssm-version-select tsm-form-input"
-                        value={learningModuleNum ?? ""}
-                        disabled={learningResourceType !== "MODULE_PDF" && availableModules.length === 0}
-                        onChange={(e) => setLearningModuleNum(e.target.value ? parseInt(e.target.value, 10) : null)}
-                      >
-                        {learningResourceType !== "MODULE_PDF" && <option value="">Subject-wide (All Modules)</option>}
-                        {availableModules.length === 0 ? (
-                          <option value="" disabled>No extracted modules available</option>
-                        ) : (
-                          availableModules.map((m) => (
-                            <option key={m.moduleNumber} value={m.moduleNumber}>
-                              Module {m.moduleNumber}: {m.moduleTitle}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* ROW 2: Resource Title and Choose File */}
-                  <div className="tsm-form-row" style={{ marginBottom: 18 }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.82rem", color: "#cbd5e1", marginBottom: 6, fontWeight: 600 }}>
-                        Resource Title <span style={{ color: "#ef4444" }}>*</span>
-                      </label>
-                      <input
-                        id="resourceTitleInput"
-                        type="text"
-                        className="tsm-form-input"
-                        placeholder="e.g. Module 1 Complete Reference Notes & Solved Problems"
-                        value={learningResourceTitle}
-                        onChange={(e) => setLearningResourceTitle(e.target.value)}
-                        required
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.82rem", color: "#cbd5e1", marginBottom: 6, fontWeight: 600 }}>
-                        Choose File (PDF, XLSX, DOCX, PPTX) <span style={{ color: "#ef4444" }}>*</span>
-                      </label>
-                      <input
-                        id="learningResourceFileInput"
-                        type="file"
-                        className="tsm-form-input"
-                        style={{ cursor: "pointer", padding: "8px 12px" }}
-                        accept=".pdf,.xlsx,.xls,.docx,.pptx,.txt"
-                        onChange={(e) => {
-                          if (e.target.files?.[0]) {
-                            setLearningResourceFile(e.target.files[0]);
-                            setResourceUploadStatus(null);
-                          }
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* ROW 3: Upload Resource button and upload status */}
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 14 }}>
-                    <button
-                      id="btn-upload-learning-resource"
-                      type="submit"
-                      className="tsm-btn-primary"
-                      style={{ minWidth: 200, padding: "10px 24px", fontSize: "0.9rem" }}
-                      disabled={uploadingResource || !learningResourceFile || !learningResourceTitle.trim()}
-                    >
-                      {uploadingResource ? "Uploading Resource..." : "Upload Resource"}
-                    </button>
-
-                    {resourceUploadStatus && (
-                      <div
-                        style={{
-                          fontSize: "0.85rem",
-                          fontWeight: 600,
-                          padding: "6px 14px",
-                          borderRadius: 8,
-                          background: resourceUploadStatus.includes("success") ? "rgba(16, 185, 129, 0.2)" : "rgba(245, 158, 11, 0.2)",
-                          color: resourceUploadStatus.includes("success") ? "#34d399" : "#fbbf24",
-                          border: "1px solid rgba(255, 255, 255, 0.1)",
-                        }}
-                      >
-                        {resourceUploadStatus}
-                      </div>
-                    )}
-                  </div>
-                </form>
-
-                {/* RESOURCES LIST */}
-                {learningDocs.length === 0 ? (
-                  <div style={{ textAlign: "center", padding: "30px 0", color: "#94a3b8", fontSize: "0.88rem" }}>
-                    No learning materials uploaded yet. Use the form above to attach module-specific PDFs.
-                  </div>
-                ) : (
-                  <div className="table-responsive">
-                    <table className="workspace-table">
-                      <thead>
-                        <tr>
-                          <th>Module</th>
-                          <th>Resource Title / File</th>
-                          <th>Version</th>
-                          <th>Size</th>
-                          <th>Status</th>
-                          <th>Student Visibility</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {learningDocs.map((doc) => (
-                          <tr key={doc.id}>
-                            <td>
-                              <span className="hero-code-badge">Module {doc.moduleNumber || "—"}</span>
-                            </td>
-                            <td>
-                              <div style={{ fontWeight: 600, color: "#ffffff" }}>
-                                {doc.moduleTitle || doc.originalFilename || doc.originalFileName || "Learning Resource"}
-                              </div>
-                              <div style={{ fontSize: "0.78rem", color: "#94a3b8" }}>{doc.originalFilename || doc.originalFileName}</div>
-                            </td>
-                            <td>{doc.version ? `v${doc.version}` : "v1"}</td>
-                            <td>{doc.formattedFileSize || "PDF"}</td>
-                            <td>
-                              <span
-                                style={{
-                                  padding: "2px 8px",
-                                  borderRadius: 4,
-                                  fontSize: "0.76rem",
-                                  fontWeight: 700,
-                                  background: doc.published ? "rgba(16, 185, 129, 0.2)" : "rgba(148, 163, 184, 0.2)",
-                                  color: doc.published ? "#34d399" : "#cbd5e1",
-                                }}
-                              >
-                                {doc.published ? "PUBLISHED" : "DRAFT"}
-                              </span>
-                            </td>
-                            <td>
-                              <span style={{ fontSize: "0.82rem", color: doc.published ? "#34d399" : "#94a3b8" }}>
-                                {doc.published ? "✓ Visible to Enrolled Students" : "Teacher Only (Hidden)"}
-                              </span>
-                            </td>
-                            <td>
-                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                                {doc.published ? (
-                                  <button
-                                    type="button"
-                                    className="tsm-btn-secondary"
-                                    style={{ padding: "4px 8px", fontSize: "0.75rem" }}
-                                    onClick={() => handleUnpublishModule(doc.id)}
-                                  >
-                                    Unpublish
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="tsm-btn-primary"
-                                    style={{ padding: "4px 8px", fontSize: "0.75rem", background: "linear-gradient(135deg, #10b981, #059669)" }}
-                                    onClick={() => handlePublishModule(doc.id)}
-                                  >
-                                    Publish
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  className="tsm-btn-secondary"
-                                  style={{ padding: "4px 8px", fontSize: "0.75rem" }}
-                                  onClick={() => downloadDocument(classroomId, doc.id, doc.originalFilename)}
-                                >
-                                  Download
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn-remove-student"
-                                  style={{ padding: "4px 8px", fontSize: "0.75rem" }}
-                                  onClick={() => handleDeleteDoc(doc.id)}
-                                >
-                                  Delete
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ======================================================== */}
-          {/* TAB 6: RESCHEDULE HISTORY                                */}
+          {/* TAB 5: RESCHEDULE HISTORY                                */}
           {/* ======================================================== */}
           {activeTab === "history" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>

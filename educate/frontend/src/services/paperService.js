@@ -1,5 +1,18 @@
 import API from "../api/axiosConfig";
 
+export const previewPaper = async (formData) => {
+  const response = await API.post(
+    "/papers/preview",
+    formData,
+    {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    }
+  );
+  return response.data;
+};
+
 export const uploadPaper = async (formData) => {
 
   const response = await API.post(

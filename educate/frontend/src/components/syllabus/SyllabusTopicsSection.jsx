@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatTopicHours, roundTopicHours } from "./syllabusScheduleUtils";
 
 export default function SyllabusTopicsSection({
   items = [],
@@ -219,12 +220,12 @@ export default function SyllabusTopicsSection({
                       <div className="tsm-topic-meta-row">
                         {topicItem.estimatedHours != null && (
                           <span className="tsm-topic-meta-item">
-                            ⏱️ Est: {topicItem.estimatedHours} hrs
+                            ⏱️ Est: {formatTopicHours(topicItem.estimatedHours)} {roundTopicHours(topicItem.estimatedHours) === 1 ? "hr" : "hrs"}
                           </span>
                         )}
                         {topicItem.actualTeachingHours != null && (
                           <span className="tsm-topic-meta-item" style={{ color: "#34d399" }}>
-                            ⏱️ Actual: {topicItem.actualTeachingHours} hrs
+                            ⏱️ Actual: {formatTopicHours(topicItem.actualTeachingHours)} {roundTopicHours(topicItem.actualTeachingHours) === 1 ? "hr" : "hrs"}
                           </span>
                         )}
                         {(topicItem.plannedStartDate || topicItem.plannedTeachingDate) && (

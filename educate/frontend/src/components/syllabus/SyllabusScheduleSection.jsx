@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { getScheduleSummary, getLocalTodayStr } from "./syllabusScheduleUtils";
+import { getScheduleSummary, getLocalTodayStr, formatTopicHours, roundTopicHours } from "./syllabusScheduleUtils";
 import { getActivePlan } from "../../services/syllabusSchedulingService";
 
 export default function SyllabusScheduleSection({
@@ -234,14 +234,14 @@ export default function SyllabusScheduleSection({
                       {item.estimatedHours != null && (
                         <div className="tsm-timeline-date-cluster">
                           <span>⏱️ Estimated:</span>
-                          <strong>{item.estimatedHours} hours</strong>
+                          <strong>{formatTopicHours(item.estimatedHours)} {roundTopicHours(item.estimatedHours) === 1 ? "hour" : "hours"}</strong>
                         </div>
                       )}
 
                       {item.actualTeachingHours != null && (
                         <div className="tsm-timeline-date-cluster">
                           <span>⏱️ Actual Taught:</span>
-                          <strong style={{ color: "#34d399" }}>{item.actualTeachingHours} hours</strong>
+                          <strong style={{ color: "#34d399" }}>{formatTopicHours(item.actualTeachingHours)} {roundTopicHours(item.actualTeachingHours) === 1 ? "hour" : "hours"}</strong>
                         </div>
                       )}
 

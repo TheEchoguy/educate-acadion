@@ -1,16 +1,83 @@
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { getMyProfile } from "../services/profileService";
 import "./ProfileDropdown.css";
 
 function ProfileDropdown() {
   const navigate = useNavigate();
 
-  const name = sessionStorage.getItem("name") || localStorage.getItem("name") || "User";
-  const role = sessionStorage.getItem("role") || localStorage.getItem("role") || "STUDENT";
-  const semester = sessionStorage.getItem("semester") || localStorage.getItem("semester") || "";
-  const profilePicture = sessionStorage.getItem("profilePicture") || localStorage.getItem("profilePicture") || "";
+  const [userInfo, setUserInfo] = useState(() => ({
+    name: sessionStorage.getItem("name") || localStorage.getItem("name") || "User",
+    role: sessionStorage.getItem("role") || localStorage.getItem("role") || "STUDENT",
+    semester: sessionStorage.getItem("semester") || localStorage.getItem("semester") || "",
+    profilePicture: sessionStorage.getItem("profilePicture") || localStorage.getItem("profilePicture") || "",
+  }));
 
-  const isStudent = role === "STUDENT";
-  const isTeacher = role === "TEACHER";
+  const isStudent = userInfo.role === "STUDENT";
+  const isTeacher = userInfo.role === "TEACHER";
+
+  useEffect(() => {
+    const syncFromStorage = () => {
+      setUserInfo({
+        name: sessionStorage.getItem("name") || localStorage.getItem("name") || "User",
+        role: sessionStorage.getItem("role") || localStorage.getItem("role") || "STUDENT",
+        semester: sessionStorage.getItem("semester") || localStorage.getItem("semester") || "",
+        profilePicture: sessionStorage.getItem("profilePicture") || localStorage.getItem("profilePicture") || "",
+      });
+    };
+
+    const handleProfileUpdate = (e) => {
+      if (e?.detail) {
+        setUserInfo((prev) => ({
+          ...prev,
+          name: e.detail.name || prev.name,
+          semester: e.detail.semester != null ? String(e.detail.semester) : prev.semester,
+          profilePicture: e.detail.profilePicture || prev.profilePicture,
+        }));
+      } else {
+        syncFromStorage();
+      }
+    };
+
+    window.addEventListener("storage", syncFromStorage);
+    window.addEventListener("profileUpdated", handleProfileUpdate);
+
+    // Fetch active profile on mount if token exists to ensure semester and info are 100% dynamic
+    const token = sessionStorage.getItem("token") || localStorage.getItem("token");
+    if (token && isStudent) {
+      getMyProfile()
+        .then((data) => {
+          if (data) {
+            if (data.semester != null && data.semester !== "") {
+              sessionStorage.setItem("semester", String(data.semester));
+              localStorage.setItem("semester", String(data.semester));
+            }
+            if (data.name) {
+              sessionStorage.setItem("name", data.name);
+              localStorage.setItem("name", data.name);
+            }
+            if (data.profilePicture) {
+              sessionStorage.setItem("profilePicture", data.profilePicture);
+              localStorage.setItem("profilePicture", data.profilePicture);
+            }
+            setUserInfo((prev) => ({
+              ...prev,
+              name: data.name || prev.name,
+              semester: data.semester != null ? String(data.semester) : prev.semester,
+              profilePicture: data.profilePicture || prev.profilePicture,
+            }));
+          }
+        })
+        .catch(() => {
+          // silently ignore network issues
+        });
+    }
+
+    return () => {
+      window.removeEventListener("storage", syncFromStorage);
+      window.removeEventListener("profileUpdated", handleProfileUpdate);
+    };
+  }, [isStudent]);
 
   const getInitials = (n) => {
     if (!n) return "U";
@@ -45,18 +112,20 @@ function ProfileDropdown() {
         title="Click to view & edit your profile"
       >
         <div className="pill-avatar">
-          {profilePicture ? (
-            <img src={profilePicture} alt={name} className="pill-img" />
+          {userInfo.profilePicture ? (
+            <img src={userInfo.profilePicture} alt={userInfo.name} className="pill-img" />
           ) : (
-            <span className="pill-initials">{getInitials(name)}</span>
+            <span className="pill-initials">{getInitials(userInfo.name)}</span>
           )}
         </div>
 
         <div className="pill-info">
-          <span className="pill-name">{name}</span>
+          <span className="pill-name">{userInfo.name}</span>
           <span className="pill-role">
             {isStudent
-              ? `Student • Sem ${semester || 6}`
+              ? userInfo.semester
+                ? `Student • Sem ${userInfo.semester}`
+                : "Student Member"
               : isTeacher
               ? "Faculty Member"
               : "Administrator"}

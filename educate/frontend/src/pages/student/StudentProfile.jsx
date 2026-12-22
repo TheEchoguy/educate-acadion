@@ -85,10 +85,18 @@ function StudentProfile() {
 
       if (data.profilePicture) {
         localStorage.setItem("profilePicture", data.profilePicture);
+        sessionStorage.setItem("profilePicture", data.profilePicture);
       }
       if (data.name) {
         localStorage.setItem("name", data.name);
+        sessionStorage.setItem("name", data.name);
       }
+      if (data.semester != null && data.semester !== "") {
+        localStorage.setItem("semester", String(data.semester));
+        sessionStorage.setItem("semester", String(data.semester));
+      }
+      window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new CustomEvent("profileUpdated", { detail: data }));
     } catch (err) {
       console.error(err);
       toast.error("Failed to load student profile");
@@ -169,17 +177,26 @@ function StudentProfile() {
 
       if (sanitizedUpdated.profilePicture) {
         localStorage.setItem("profilePicture", sanitizedUpdated.profilePicture);
+        sessionStorage.setItem("profilePicture", sanitizedUpdated.profilePicture);
       } else {
         localStorage.removeItem("profilePicture");
+        sessionStorage.removeItem("profilePicture");
       }
       if (sanitizedUpdated.coverImage) {
         localStorage.setItem("coverImage", sanitizedUpdated.coverImage);
+        sessionStorage.setItem("coverImage", sanitizedUpdated.coverImage);
       }
       if (sanitizedUpdated.name) {
         localStorage.setItem("name", sanitizedUpdated.name);
+        sessionStorage.setItem("name", sanitizedUpdated.name);
+      }
+      if (sanitizedUpdated.semester != null && sanitizedUpdated.semester !== "") {
+        localStorage.setItem("semester", String(sanitizedUpdated.semester));
+        sessionStorage.setItem("semester", String(sanitizedUpdated.semester));
       }
       
       window.dispatchEvent(new Event("storage"));
+      window.dispatchEvent(new CustomEvent("profileUpdated", { detail: sanitizedUpdated }));
 
       toast.success("Student profile updated successfully!");
       setShowEditModal(false);

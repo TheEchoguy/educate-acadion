@@ -1641,7 +1641,7 @@
 }
 
 /* Modal Header */
-.modal-header {
+.modal-card .modal-header {
   padding: 1.25rem 1.5rem;
   border-bottom: 1px solid #1E293B;
   display: flex;

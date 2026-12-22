@@ -296,11 +296,13 @@ public class DeterministicScheduleGenerator {
                 prior = priorSessionByNumber.get(i + 1);
             }
 
-            SessionStatus status = prior != null ? prior.getStatus() : SessionStatus.SCHEDULED;
-            LocalDateTime outcomeDate = prior != null ? prior.getActualOutcomeDate() : null;
-            String teacherNotes = prior != null ? prior.getTeacherNotes() : null;
-            String portionsCovered = prior != null ? prior.getPortionsCovered() : null;
-            String remainingPortion = prior != null ? prior.getRemainingPortion() : null;
+            // Fresh draft plans always start with every session pending (SCHEDULED)
+            // rather than inheriting COMPLETED/SKIPPED execution status from prior plans.
+            SessionStatus status = SessionStatus.SCHEDULED;
+            LocalDateTime outcomeDate = null;
+            String teacherNotes = null;
+            String portionsCovered = null;
+            String remainingPortion = null;
 
             // Preserve teacher-edited subtopic if teacher explicitly customized it
             String subtopic = st.subtopic;
@@ -570,9 +572,11 @@ public class DeterministicScheduleGenerator {
                 topics.add(unitTitle);
             }
 
-            double hoursPerTopic = outline.getEstimatedHours() > 0
+            double rawHours = outline.getEstimatedHours() > 0
                     ? ((double) outline.getEstimatedHours()) / topics.size()
                     : 1.0;
+            // Round to nearest 0.5 increment (e.g. 0.5, 1.0, 1.5, 2.0 hrs)
+            double hoursPerTopic = Math.max(0.5, Math.round(rawHours * 2.0) / 2.0);
 
             for (String tName : topics) {
                 String cleanTName = cleanText(tName);

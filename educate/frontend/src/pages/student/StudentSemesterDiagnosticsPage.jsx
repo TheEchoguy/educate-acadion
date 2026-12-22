@@ -49,7 +49,7 @@ const StudentSemesterDiagnosticsPage = () => {
     courses = [],
   } = data || {};
 
-  const publishedCourses = courses.filter((c) => c.isPublished && c.publishedIAs && c.publishedIAs.length > 0);
+  const publishedCourses = courses.filter((c) => Boolean(c.isPublished || c.published) && c.publishedIAs && c.publishedIAs.length > 0);
   const hasAnyPublishedMarks = publishedCourses.length > 0;
 
   // Determine overall standing
@@ -192,7 +192,7 @@ const StudentSemesterDiagnosticsPage = () => {
               ) : (
                 <div className="diag-courses-grid">
                   {courses.map((course) => {
-                    const isCoursePublished = course.isPublished && course.publishedIAs && course.publishedIAs.length > 0;
+                    const isCoursePublished = Boolean(course.isPublished || course.published) && course.publishedIAs && course.publishedIAs.length > 0;
                     const statusClass =
                       course.status === "ON_TRACK"
                         ? "status-track"

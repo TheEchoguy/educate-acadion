@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import Navbar from "../../components/Navbar";
 import {
   getAllPapers,
+  previewPaper,
   uploadPaper,
   deletePaper,
   updatePaper,
@@ -25,13 +26,16 @@ function ManagePapers() {
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
-  // Upload Form State
+  // Upload Form State (all populated dynamically from extracted paper; no hardcoded defaults)
   const [file, setFile] = useState(null);
+  const [extractingPreview, setExtractingPreview] = useState(false);
   const [subject, setSubject] = useState("");
   const [courseCode, setCourseCode] = useState("");
-  const [examCategory, setExamCategory] = useState("IA-1"); // IA-1, IA-2, IA-3, SEM_EXAM
-  const [semester, setSemester] = useState("6");
-  const [maxMarks, setMaxMarks] = useState("50");
+  const [examCategory, setExamCategory] = useState(""); // "", "IA-1", "IA-2", "IA-3", "SEM_EXAM"
+  const [examNameOverride, setExamNameOverride] = useState("");
+  const [semester, setSemester] = useState("");
+  const [extractedMaxMarks, setExtractedMaxMarks] = useState(null);
+  const [editedMaxMarks, setEditedMaxMarks] = useState("");
 
   // Ingestion Extraction Result & Validation Modal/Drawer
   const [activeBlueprintPaper, setActiveBlueprintPaper] = useState(null);
@@ -61,29 +65,96 @@ function ManagePapers() {
     }
   };
 
+  // Helper: map extracted examName / internalNo to dropdown value generically
+  const mapExamToCategory = (examName, internalNo) => {
+    const low = (examName || "").toLowerCase();
+    if (internalNo === 3 || /\bia\s*[-–]?\s*(?:iii|3)\b|test\s*[-–]?\s*(?:iii|3)\b/.test(low)) return "IA-3";
+    if (internalNo === 2 || /\bia\s*[-–]?\s*(?:ii|2)\b|test\s*[-–]?\s*(?:ii|2)\b/.test(low)) return "IA-2";
+    if (internalNo === 1 || /\bia\s*[-–]?\s*(?:i|1)\b|test\s*[-–]?\s*(?:i|1)\b/.test(low)) return "IA-1";
+    if (internalNo === 4 || /semester\s*end|\bsee\b|end\s*semester|final/.test(low)) return "SEM_EXAM";
+    return "";
+  };
+
+  // Helper: compute effective max marks dynamically from questions if header maxMarks is missing
+  const computeEffectiveMaxMarks = (questions = []) => {
+    if (!Array.isArray(questions) || questions.length === 0) return null;
+    let total = 0;
+    const grouped = {};
+    questions.forEach((q) => {
+      const m = Number(q.marks) || 0;
+      const grp = (q.groupName || "").trim();
+      if (!grp) {
+        total += m;
+      } else {
+        const parent = (q.parentQuestion || q.questionId || "").trim();
+        if (!grouped[grp]) grouped[grp] = {};
+        grouped[grp][parent] = (grouped[grp][parent] || 0) + m;
+      }
+    });
+    Object.values(grouped).forEach((parentTotals) => {
+      const vals = Object.values(parentTotals);
+      if (vals.length > 0) total += Math.max(...vals);
+    });
+    return total > 0 ? Math.round(total * 100) / 100 : null;
+  };
+
+  // Run dynamic metadata & blueprint preview extraction on file selection
+  const runPreviewExtraction = async (selectedFile) => {
+    setFile(selectedFile);
+    // Reset stale values from any previous file
+    setSubject("");
+    setCourseCode("");
+    setSemester("");
+    setExamCategory("");
+    setExamNameOverride("");
+    setExtractedMaxMarks(null);
+
+    const previewData = new FormData();
+    previewData.append("file", selectedFile);
+
+    try {
+      setExtractingPreview(true);
+      const preview = await previewPaper(previewData);
+      if (preview) {
+        if (preview.subject) setSubject(preview.subject);
+        if (preview.subjectCode) setCourseCode(preview.subjectCode);
+        if (preview.semester) setSemester(String(preview.semester));
+        if (preview.examName) setExamNameOverride(preview.examName);
+        const mappedCat = mapExamToCategory(preview.examName, preview.internalNo);
+        if (mappedCat) setExamCategory(mappedCat);
+        const dynMarks =
+          preview.maxMarks != null && Number(preview.maxMarks) > 0
+            ? Number(preview.maxMarks)
+            : computeEffectiveMaxMarks(preview.questions);
+        if (dynMarks != null) setExtractedMaxMarks(dynMarks);
+
+        const qLen = Array.isArray(preview.questions) ? preview.questions.length : 0;
+        if (qLen > 0) {
+          toast.success(`Extracted metadata & ${qLen} question${qLen === 1 ? "" : "s"}. Review before saving.`);
+        } else {
+          toast("Document loaded. Fill in any missing fields before uploading.", { icon: "ℹ️" });
+        }
+      }
+    } catch (err) {
+      console.error("Preview extraction error:", err);
+      toast("Could not auto-extract preview metadata. You can enter details manually and upload.", { icon: "ℹ️" });
+    } finally {
+      setExtractingPreview(false);
+    }
+  };
+
   // Drag and Drop handlers
   const handleFileDrop = (e) => {
     e.preventDefault();
     setDragOver(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      const droppedFile = e.dataTransfer.files[0];
-      setFile(droppedFile);
-      // Auto-suggest subject from file name if empty
-      if (!subject) {
-        const cleanName = droppedFile.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-        setSubject(cleanName);
-      }
+      runPreviewExtraction(e.dataTransfer.files[0]);
     }
   };
 
   const handleFileChange = (e) => {
     if (e.target.files && e.target.files[0]) {
-      const selectedFile = e.target.files[0];
-      setFile(selectedFile);
-      if (!subject) {
-        const cleanName = selectedFile.name.replace(/\.[^/.]+$/, "").replace(/[-_]/g, " ");
-        setSubject(cleanName);
-      }
+      runPreviewExtraction(e.target.files[0]);
     }
   };
 
@@ -105,30 +176,41 @@ function ManagePapers() {
 
     try {
       setUploading(true);
-      let internalNo = 1;
-      let examName = "Internal Assessment Test-I";
+      let internalNo = "";
+      let examName = examNameOverride.trim();
 
       if (examCategory === "IA-1") {
-        internalNo = 1;
-        examName = "Internal Assessment Test-I";
+        internalNo = "1";
+        if (!examName) examName = "Internal Assessment Test-I";
       } else if (examCategory === "IA-2") {
-        internalNo = 2;
-        examName = "Internal Assessment Test-II";
+        internalNo = "2";
+        if (!examName) examName = "Internal Assessment Test-II";
       } else if (examCategory === "IA-3") {
-        internalNo = 3;
-        examName = "Internal Assessment Test-III";
+        internalNo = "3";
+        if (!examName) examName = "Internal Assessment Test-III";
       } else if (examCategory === "SEM_EXAM") {
-        internalNo = 4;
-        examName = "Semester End Examination (SEE)";
+        internalNo = "4";
+        if (!examName) examName = "Semester End Examination";
       }
 
-      const generatedId = `${courseCode ? courseCode.trim().toLowerCase() : "sub"}-${Date.now().toString().slice(-6)}`;
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("paperId", generatedId);
-      formData.append("subject", subject.trim() || file.name.replace(/\.[^/.]+$/, ""));
-      formData.append("internalNo", String(internalNo));
-      formData.append("examName", examName);
+      if (courseCode.trim()) {
+        formData.append("courseCode", courseCode.trim().toUpperCase());
+        formData.append("paperId", `${courseCode.trim().toLowerCase()}-${Date.now().toString().slice(-6)}`);
+      }
+      if (subject.trim()) {
+        formData.append("subject", subject.trim());
+      }
+      if (semester.trim()) {
+        formData.append("semester", semester.trim());
+      }
+      if (internalNo) {
+        formData.append("internalNo", internalNo);
+      }
+      if (examName) {
+        formData.append("examName", examName);
+      }
 
       const parsedPaper = await uploadPaper(formData);
 
@@ -143,6 +225,10 @@ function ManagePapers() {
       setFile(null);
       setSubject("");
       setCourseCode("");
+      setSemester("");
+      setExamCategory("");
+      setExamNameOverride("");
+      setExtractedMaxMarks(null);
       setShowUploadPane(false);
 
       // Refresh paper list
@@ -162,7 +248,7 @@ function ManagePapers() {
   // Delete Paper Handler
   const handleDeletePaper = async (paper, e) => {
     e.stopPropagation();
-    const identifier = paper.paperId || paper.id;
+    const identifier = paper.id || paper.paperId;
     if (!window.confirm(`Are you sure you want to delete question paper "${paper.subject || identifier}"?`)) {
       return;
     }
@@ -170,13 +256,17 @@ function ManagePapers() {
     try {
       await deletePaper(identifier);
       toast.success("Question paper deleted successfully");
-      setPapers((prev) => prev.filter((p) => (p.paperId || p.id) !== identifier));
-      if (activeBlueprintPaper && (activeBlueprintPaper.paperId || activeBlueprintPaper.id) === identifier) {
+      setPapers((prev) => prev.filter((p) => (p.id || p.paperId) !== identifier));
+      if (activeBlueprintPaper && (activeBlueprintPaper.id || activeBlueprintPaper.paperId) === identifier) {
         setActiveBlueprintPaper(null);
       }
     } catch (err) {
       console.error(err);
-      toast.error("Failed to delete paper");
+      const msg =
+        (typeof err.response?.data === "string" && err.response.data) ||
+        err.response?.data?.message ||
+        "Failed to delete paper";
+      toast.error(msg);
     }
   };
 
@@ -227,7 +317,14 @@ function ManagePapers() {
     const qs = Array.isArray(paper.questions) ? paper.questions : [];
     // Deep clone questions for editing
     setEditedQuestions(JSON.parse(JSON.stringify(qs)));
-    // Expand first 2 questions by default
+    const dynMarks =
+      paper.maxMarks != null && Number(paper.maxMarks) > 0
+        ? Number(paper.maxMarks)
+        : (paper.totalMarks != null && Number(paper.totalMarks) > 0
+            ? Number(paper.totalMarks)
+            : computeEffectiveMaxMarks(qs));
+    setEditedMaxMarks(dynMarks != null ? String(dynMarks) : "");
+    // Expand first 3 questions by default
     const expanded = {};
     qs.forEach((_, idx) => {
       if (idx < 3) expanded[idx] = true;
@@ -250,8 +347,14 @@ function ManagePapers() {
 
     try {
       setSavingBlueprint(true);
+      const parsedMaxMarks =
+        editedMaxMarks !== "" && !isNaN(Number(editedMaxMarks)) && Number(editedMaxMarks) > 0
+          ? Number(editedMaxMarks)
+          : computeEffectiveMaxMarks(editedQuestions);
       const updatedData = {
         ...activeBlueprintPaper,
+        maxMarks: parsedMaxMarks,
+        totalMarks: parsedMaxMarks,
         questions: editedQuestions,
       };
 
@@ -273,44 +376,31 @@ function ManagePapers() {
     }
   };
 
-  // Helper to determine Question Part & Choice Group display
+  // Generic helper to determine Question Code, Section/Part, Choice Group, Marks & Topic (zero hardcoding)
   const getQuestionMeta = (q, idx) => {
     const rawId = (q.questionId || q.questionNumber || `Q${idx + 1}`).trim();
     const isMcq = q.questionType === "MCQ" || (Array.isArray(q.options) && q.options.length >= 2);
 
     if (isMcq) {
       const cleanCode = rawId.startsWith("Q") ? rawId : `Q${rawId}`;
-      const part = q.section || `MODULE-${q.module || Math.ceil((idx + 1) / 4)}`;
+      const part = q.section || (q.module ? `MODULE-${q.module}` : "—");
       const choiceGroup = q.correctOption ? `Ans: (${q.correctOption})` : (q.correctAnswer ? `Ans: (${q.correctAnswer})` : "MCQ");
-      const marksVal = q.marks != null ? `${q.marks}M` : "1M";
-      const topicVal = q.topic || `Module ${q.module || 1} Quiz Topic`;
+      const marksVal = q.marks != null ? `${q.marks}M` : "—";
+      const topicVal = q.topic || "—";
       return { cleanCode, part, choiceGroup, marksVal, topicVal, isMcq: true };
     }
 
-    // Match code like 1a, 1b, 2a, 2b, 3a, 4b
-    const match = rawId.match(/([1-4])([a-d])?/i);
-    const qNum = match ? match[1] : String(idx + 1);
-    const subLetter = match && match[2] ? match[2].toLowerCase() : "";
-    const cleanCode = subLetter ? `${qNum}${subLetter}` : rawId;
-
-    // Part A (Q1/Q2) vs Part B (Q3/Q4)
-    let part = q.section || "";
-    if (!part) {
-      part = qNum === "1" || qNum === "2" ? "PART A" : "PART B";
+    const cleanCode = rawId;
+    const part = q.section || q.courseOutcome || "—";
+    let choiceGroup = q.groupName || "";
+    if (!choiceGroup && q.optionalWith) {
+      choiceGroup = `${q.optionalWith} OR ${q.parentQuestion || cleanCode}`;
     }
-
-    // Choice Group: Q1 OR Q2, Q3 OR Q4
-    let choiceGroup = q.groupName || q.optionalWith || "";
-    if (!choiceGroup || choiceGroup.toLowerCase().includes("group")) {
-      if (qNum === "1" || qNum === "2") {
-        choiceGroup = "Q1 OR Q2";
-      } else {
-        choiceGroup = "Q3 OR Q4";
-      }
+    if (!choiceGroup) {
+      choiceGroup = "Mandatory";
     }
-
-    const marksVal = q.marks != null ? `${q.marks}M` : "10M";
-    const topicVal = q.topic || `Module ${qNum} Core Concepts`;
+    const marksVal = q.marks != null ? `${q.marks}M` : "—";
+    const topicVal = q.topic || "—";
 
     return { cleanCode, part, choiceGroup, marksVal, topicVal, isMcq: false };
   };
@@ -411,7 +501,7 @@ function ManagePapers() {
                     <input
                       type="file"
                       id="paperFileInput"
-                      accept=".pdf,.docx,.doc,.txt"
+                      accept=".pdf,.docx,.doc,.txt,.png,.jpg,.jpeg,.webp"
                       onChange={handleFileChange}
                       style={{ display: "none" }}
                     />
@@ -436,7 +526,15 @@ function ManagePapers() {
                         <button
                           type="button"
                           className="file-remove-btn"
-                          onClick={() => setFile(null)}
+                          onClick={() => {
+                            setFile(null);
+                            setSubject("");
+                            setCourseCode("");
+                            setSemester("");
+                            setExamCategory("");
+                            setExamNameOverride("");
+                            setExtractedMaxMarks(null);
+                          }}
                         >
                           ✕
                         </button>
@@ -444,12 +542,18 @@ function ManagePapers() {
                     )}
                   </div>
 
-                  {/* FORM INPUTS */}
+                  {extractingPreview && (
+                    <div style={{ fontSize: "0.82rem", color: "#38bdf8", display: "flex", alignItems: "center", gap: 8 }}>
+                      <span className="mini-spinner" /> Extracting paper metadata &amp; questions...
+                    </div>
+                  )}
+
+                  {/* FORM INPUTS (Auto-populated from document, editable before saving) */}
                   <div className="form-group">
                     <label>Course / Subject Title *</label>
                     <input
                       type="text"
-                      placeholder="e.g. Internet of Things"
+                      placeholder="Auto-detected from paper header"
                       value={subject}
                       onChange={(e) => setSubject(e.target.value)}
                       required
@@ -461,7 +565,7 @@ function ManagePapers() {
                       <label>Course Code</label>
                       <input
                         type="text"
-                        placeholder="e.g. 21CS62"
+                        placeholder="Auto-detected"
                         value={courseCode}
                         onChange={(e) => setCourseCode(e.target.value)}
                       />
@@ -473,6 +577,7 @@ function ManagePapers() {
                         value={semester}
                         onChange={(e) => setSemester(e.target.value)}
                       >
+                        <option value="">Auto / Select</option>
                         <option value="1">1st Sem</option>
                         <option value="2">2nd Sem</option>
                         <option value="3">3rd Sem</option>
@@ -485,34 +590,33 @@ function ManagePapers() {
                     </div>
                   </div>
 
-                  <div className="form-row-2">
-                    <div className="form-group">
-                      <label>Exam Category</label>
-                      <select
-                        value={examCategory}
-                        onChange={(e) => setExamCategory(e.target.value)}
-                      >
-                        <option value="IA-1">Internal Assessment 1 (IA-1)</option>
-                        <option value="IA-2">Internal Assessment 2 (IA-2)</option>
-                        <option value="IA-3">Internal Assessment 3 (IA-3)</option>
-                        <option value="SEM_EXAM">Semester End Exam (SEE)</option>
-                      </select>
-                    </div>
-
-                    <div className="form-group">
-                      <label>Max Marks</label>
-                      <input
-                        type="number"
-                        value={maxMarks}
-                        onChange={(e) => setMaxMarks(e.target.value)}
-                      />
-                    </div>
+                  <div className="form-group">
+                    <label>Exam Category</label>
+                    <select
+                      value={examCategory}
+                      onChange={(e) => {
+                        setExamCategory(e.target.value);
+                        setExamNameOverride("");
+                      }}
+                    >
+                      <option value="">Auto / Select</option>
+                      <option value="IA-1">Internal Assessment 1 (IA-1)</option>
+                      <option value="IA-2">Internal Assessment 2 (IA-2)</option>
+                      <option value="IA-3">Internal Assessment 3 (IA-3)</option>
+                      <option value="SEM_EXAM">Semester End Exam (SEE)</option>
+                    </select>
                   </div>
+
+                  {extractedMaxMarks != null && (
+                    <div style={{ fontSize: "0.82rem", color: "#34d399", background: "rgba(16, 185, 129, 0.1)", border: "1px solid rgba(16, 185, 129, 0.3)", borderRadius: 8, padding: "8px 12px" }}>
+                      🎯 Detected Max Marks: <strong>{extractedMaxMarks}M</strong> (editable inside Edit Blueprint)
+                    </div>
+                  )}
 
                   <button
                     type="submit"
                     className="submit-ingest-btn"
-                    disabled={uploading || !file}
+                    disabled={uploading || extractingPreview || !file}
                   >
                     {uploading ? (
                       <span className="spinner-text">
@@ -597,11 +701,18 @@ function ManagePapers() {
                   const isPracticeEnabled =
                     paper.allowedForPractice === true || paper.paperCategory === "PRACTICE";
                   const qCount = paper.questions ? paper.questions.length : 0;
-                  const intNo = Number(paper.internalNo) || 1;
-                  const semDisplay = paper.assignedSemester || paper.semester || "6";
+                  const intNo = Number(paper.internalNo) || null;
+                  const semDisplay = paper.assignedSemester || paper.semester || "";
+                  const cardMaxMarks =
+                    paper.maxMarks != null && Number(paper.maxMarks) > 0
+                      ? Number(paper.maxMarks)
+                      : (paper.totalMarks != null && Number(paper.totalMarks) > 0
+                          ? Number(paper.totalMarks)
+                          : computeEffectiveMaxMarks(paper.questions));
 
-                  let categoryBadge = "IA-1";
-                  if (intNo === 2) categoryBadge = "IA-2";
+                  let categoryBadge = paper.examName || "Assessment";
+                  if (intNo === 1) categoryBadge = "IA-1";
+                  else if (intNo === 2) categoryBadge = "IA-2";
                   else if (intNo === 3) categoryBadge = "IA-3";
                   else if (intNo === 4 || (paper.examName && paper.examName.toLowerCase().includes("see"))) {
                     categoryBadge = "Semester Exam";
@@ -626,18 +737,24 @@ function ManagePapers() {
 
                       {/* BADGES ROW */}
                       <div className="paper-badges-row">
-                        <span className="meta-badge code-badge">
-                          📌 {paper.subjectCode || "21CS62"}
-                        </span>
-                        <span className="meta-badge sem-badge">
-                          🎓 Sem {semDisplay}
-                        </span>
+                        {paper.subjectCode && (
+                          <span className="meta-badge code-badge">
+                            📌 {paper.subjectCode}
+                          </span>
+                        )}
+                        {semDisplay && (
+                          <span className="meta-badge sem-badge">
+                            🎓 Sem {semDisplay}
+                          </span>
+                        )}
                         <span className="meta-badge count-badge">
                           📝 {qCount} Questions
                         </span>
-                        <span className="meta-badge marks-badge">
-                          🎯 {paper.maxMarks || 50} Marks
-                        </span>
+                        {cardMaxMarks != null && (
+                          <span className="meta-badge marks-badge">
+                            🎯 {cardMaxMarks} Marks
+                          </span>
+                        )}
                       </div>
 
                       {/* PRACTICE PERMISSION SWITCH BAR */}
@@ -713,11 +830,30 @@ function ManagePapers() {
                 <span className="blueprint-pill">EXAM BLUEPRINT SPECIFICATION</span>
                 <h2>{activeBlueprintPaper.subject}</h2>
                 <div className="blueprint-meta-chips">
-                  <span>Course Code: <strong>{activeBlueprintPaper.subjectCode || "21CS62"}</strong></span>
-                  <span>Exam: <strong>{activeBlueprintPaper.examName || "Internal Assessment"}</strong></span>
-                  <span>Semester: <strong>{activeBlueprintPaper.semester || "6th Sem"}</strong></span>
+                  <span>Course Code: <strong>{activeBlueprintPaper.subjectCode || "—"}</strong></span>
+                  <span>Exam: <strong>{activeBlueprintPaper.examName || "—"}</strong></span>
+                  <span>Semester: <strong>{activeBlueprintPaper.semester || "—"}</strong></span>
                   <span>Total Questions: <strong>{editedQuestions.length}</strong></span>
-                  <span>Max Marks: <strong>{activeBlueprintPaper.maxMarks || 50}M</strong></span>
+                  <span>
+                    Max Marks:{" "}
+                    {blueprintEditing ? (
+                      <input
+                        type="number"
+                        className="inline-marks-input"
+                        style={{ width: 68, display: "inline-block", marginLeft: 4 }}
+                        value={editedMaxMarks}
+                        onChange={(e) => setEditedMaxMarks(e.target.value)}
+                      />
+                    ) : (
+                      <strong>
+                        {activeBlueprintPaper.maxMarks != null
+                          ? `${activeBlueprintPaper.maxMarks}M`
+                          : (computeEffectiveMaxMarks(editedQuestions) != null
+                              ? `${computeEffectiveMaxMarks(editedQuestions)}M`
+                              : "—")}
+                      </strong>
+                    )}
+                  </span>
                 </div>
               </div>
 
@@ -951,7 +1087,21 @@ function ManagePapers() {
             {/* MODAL FOOTER */}
             <div className="blueprint-modal-footer">
               <div className="footer-left">
-                <span>Verified VTU Question Specification • 4 Primary Sections (1a..4d @ 10M)</span>
+                <span>
+                  {(() => {
+                    const displayMaxMarks =
+                      editedMaxMarks !== "" && !isNaN(Number(editedMaxMarks)) && Number(editedMaxMarks) > 0
+                        ? Number(editedMaxMarks)
+                        : (activeBlueprintPaper.maxMarks != null
+                            ? activeBlueprintPaper.maxMarks
+                            : computeEffectiveMaxMarks(editedQuestions));
+                    const choiceCount = new Set(
+                      editedQuestions.map((q) => q.groupName).filter(Boolean)
+                    ).size;
+                    const groupSuffix = choiceCount > 0 ? ` • ${choiceCount} Choice Group${choiceCount === 1 ? "" : "s"}` : "";
+                    return `${editedQuestions.length} Sub-Questions • ${displayMaxMarks != null ? `${displayMaxMarks}M` : "—"} Total${groupSuffix}`;
+                  })()}
+                </span>
               </div>
               <div className="footer-right">
                 <button

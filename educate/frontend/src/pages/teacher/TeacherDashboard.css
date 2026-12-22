@@ -907,24 +907,30 @@
   }
 }
 
+.dashboard-modal-card .modal-header,
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 20px;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
 }
 
+.dashboard-modal-card .modal-header h2,
 .modal-header h2 {
   font-size: 1.35rem;
   font-weight: 800;
-  color: #ffffff;
+  color: #ffffff !important;
   margin: 0;
 }
 
+.dashboard-modal-card .modal-close-btn,
 .modal-close-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: none;
-  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: #94a3b8 !important;
   font-size: 1.1rem;
   border-radius: 8px;
   width: 32px;
@@ -936,9 +942,11 @@
   transition: all 0.2s ease;
 }
 
+.dashboard-modal-card .modal-close-btn:hover,
 .modal-close-btn:hover {
-  background: rgba(255, 255, 255, 0.15);
-  color: #ffffff;
+  background: rgba(239, 68, 68, 0.2) !important;
+  color: #ef4444 !important;
+  border-color: rgba(239, 68, 68, 0.4) !important;
 }
 
 .dashboard-form {

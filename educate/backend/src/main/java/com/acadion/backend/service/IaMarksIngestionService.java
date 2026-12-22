@@ -269,16 +269,10 @@ public class IaMarksIngestionService {
             }
             row10.getCell(totalCol).setCellValue("40");
 
-            // POPULATE ENROLLED STUDENTS & PRE-POPULATE ANY SAVED MARKS FOR THIS IA
-            List<Classroom.EnrolledStudent> students = classroom.getEnrolledStudents();
-            if (students == null) students = new ArrayList<>();
-
-            boolean hasJohn = students.stream().anyMatch(s -> "1DB21CS001".equalsIgnoreCase(s.getUsn()));
-            boolean hasSanthu = students.stream().anyMatch(s -> "1DB23CS192".equalsIgnoreCase(s.getUsn()));
-
-            List<Classroom.EnrolledStudent> exportList = new ArrayList<>(students);
-            if (!hasJohn) exportList.add(Classroom.EnrolledStudent.builder().usn("1DB21CS001").name("John Doe").build());
-            if (!hasSanthu) exportList.add(Classroom.EnrolledStudent.builder().usn("1DB23CS192").name("Santhosh").build());
+            // POPULATE ENROLLED STUDENTS ONLY (NO HARDCODED DUMMY USERS)
+            List<Classroom.EnrolledStudent> exportList = classroom.getEnrolledStudents() != null
+                    ? new ArrayList<>(classroom.getEnrolledStudents())
+                    : new ArrayList<>();
 
             // Map existing marks for this IA
             List<StudentIaMarksRecord> existingIaMarks = iaMarksRecordRepository.findByClassroomIdAndIaNumber(classroomId, iaNumber);
@@ -613,18 +607,10 @@ public class IaMarksIngestionService {
                 cell.setCellStyle(colHeaderStyle);
             }
 
-            // POPULATE ENROLLED STUDENTS
-            List<Classroom.EnrolledStudent> students = classroom.getEnrolledStudents();
-            if (students == null || students.isEmpty()) {
-                students = new ArrayList<>();
-            }
-
-            // Ensure test members like John Doe and Santhosh are present if missing
-            boolean hasJohn = students.stream().anyMatch(s -> "1DB21CS001".equalsIgnoreCase(s.getUsn()));
-            boolean hasSanthu = students.stream().anyMatch(s -> "1DB23CS192".equalsIgnoreCase(s.getUsn()));
-            List<Classroom.EnrolledStudent> exportList = new ArrayList<>(students);
-            if (!hasJohn) exportList.add(Classroom.EnrolledStudent.builder().usn("1DB21CS001").name("John Doe").build());
-            if (!hasSanthu) exportList.add(Classroom.EnrolledStudent.builder().usn("1DB23CS192").name("Santhosh").build());
+            // POPULATE ENROLLED STUDENTS ONLY (NO HARDCODED DUMMY USERS)
+            List<Classroom.EnrolledStudent> exportList = classroom.getEnrolledStudents() != null
+                    ? new ArrayList<>(classroom.getEnrolledStudents())
+                    : new ArrayList<>();
 
             int rowIndex = 12; // row 13 in Excel
             int slNo = 1;
@@ -832,6 +818,10 @@ public class IaMarksIngestionService {
         List<StudentIaMarksRecord> allSavedRecords = new ArrayList<>();
         Set<String> uniqueStudentsIngested = new HashSet<>();
         Set<Integer> ingestedIas = new TreeSet<>();
+        Map<String, Classroom.EnrolledStudent> enrolledMap = buildEnrolledUsnMap(
+                classroomRepository.findById(classroomId).orElse(null)
+        );
+        Set<String> processedInUpload = new HashSet<>();
 
         try (Workbook workbook = WorkbookFactory.create(file.getInputStream())) {
             Sheet sheet = workbook.getSheetAt(0);
@@ -984,6 +974,21 @@ public class IaMarksIngestionService {
                     }
                 }
 
+                // Match extracted USN against enrolled classroom students (handles 1DB24CS### -> 1DB23CS### with same name)
+                String matchedUsn = resolveEnrolledUsn(foundUsn, foundName, enrolledMap);
+                boolean isEnrolled = matchedUsn != null;
+                String canonicalUsn = isEnrolled ? matchedUsn : foundUsn;
+                String canonicalName = isEnrolled && hasRealName(enrolledMap.get(canonicalUsn).getName())
+                        ? enrolledMap.get(canonicalUsn).getName().trim()
+                        : foundName;
+                String attendanceStatus = isEnrolled ? "P" : "A";
+
+                // Prevent duplicate rows inside the same uploaded workbook
+                if (!processedInUpload.add(canonicalUsn)) {
+                    log.debug("Skipping duplicate row for USN {} (raw {}) in master sheet upload", canonicalUsn, foundUsn);
+                    continue;
+                }
+
                 // Parse IA-1
                 boolean hasIa1 = false;
                 Map<String, Double> ia1Marks = new HashMap<>();
@@ -1002,9 +1007,9 @@ public class IaMarksIngestionService {
                                  Math.max(ia1Marks.getOrDefault("3a", 0.0) + ia1Marks.getOrDefault("3b", 0.0),
                                           ia1Marks.getOrDefault("4a", 0.0) + ia1Marks.getOrDefault("4b", 0.0));
                     }
-                    StudentIaMarksRecord rec1 = upsertStudentRecord(classroomId, foundUsn, foundName, 1, ia1Marks, ia1Tot);
+                    StudentIaMarksRecord rec1 = upsertStudentRecord(classroomId, canonicalUsn, canonicalName, 1, ia1Marks, ia1Tot, isEnrolled, attendanceStatus);
                     allSavedRecords.add(rec1);
-                    uniqueStudentsIngested.add(foundUsn);
+                    uniqueStudentsIngested.add(canonicalUsn);
                     ingestedIas.add(1);
                 }
 
@@ -1026,9 +1031,9 @@ public class IaMarksIngestionService {
                                  Math.max(ia2Marks.getOrDefault("3a", 0.0) + ia2Marks.getOrDefault("3b", 0.0) + ia2Marks.getOrDefault("3c", 0.0),
                                           ia2Marks.getOrDefault("4a", 0.0) + ia2Marks.getOrDefault("4b", 0.0) + ia2Marks.getOrDefault("4c", 0.0));
                     }
-                    StudentIaMarksRecord rec2 = upsertStudentRecord(classroomId, foundUsn, foundName, 2, ia2Marks, ia2Tot);
+                    StudentIaMarksRecord rec2 = upsertStudentRecord(classroomId, canonicalUsn, canonicalName, 2, ia2Marks, ia2Tot, isEnrolled, attendanceStatus);
                     allSavedRecords.add(rec2);
-                    uniqueStudentsIngested.add(foundUsn);
+                    uniqueStudentsIngested.add(canonicalUsn);
                     ingestedIas.add(2);
                 }
 
@@ -1050,9 +1055,9 @@ public class IaMarksIngestionService {
                                  Math.max(ia3Marks.getOrDefault("3a", 0.0) + ia3Marks.getOrDefault("3b", 0.0),
                                           ia3Marks.getOrDefault("4a", 0.0) + ia3Marks.getOrDefault("4b", 0.0));
                     }
-                    StudentIaMarksRecord rec3 = upsertStudentRecord(classroomId, foundUsn, foundName, 3, ia3Marks, ia3Tot);
+                    StudentIaMarksRecord rec3 = upsertStudentRecord(classroomId, canonicalUsn, canonicalName, 3, ia3Marks, ia3Tot, isEnrolled, attendanceStatus);
                     allSavedRecords.add(rec3);
-                    uniqueStudentsIngested.add(foundUsn);
+                    uniqueStudentsIngested.add(canonicalUsn);
                     ingestedIas.add(3);
                 }
             }
@@ -1073,7 +1078,7 @@ public class IaMarksIngestionService {
                 .build();
     }
 
-    private StudentIaMarksRecord upsertStudentRecord(String classroomId, String usn, String name, int iaNumber, Map<String, Double> questionMarks, double totalMarks) {
+    private StudentIaMarksRecord upsertStudentRecord(String classroomId, String usn, String name, int iaNumber, Map<String, Double> questionMarks, double totalMarks, boolean isEnrolled, String attendanceStatus) {
         Map<Integer, Double> moduleMastery = calculateModuleMastery(iaNumber, questionMarks);
         Optional<StudentIaMarksRecord> existingOpt = iaMarksRecordRepository
                 .findFirstByClassroomIdAndUsnIgnoreCaseAndIaNumber(classroomId, usn, iaNumber);
@@ -1085,6 +1090,8 @@ public class IaMarksIngestionService {
             record.setQuestionMarks(questionMarks);
             record.setTotalMarks(totalMarks);
             record.setModuleMastery(moduleMastery);
+            record.setEnrolledInClassroom(isEnrolled);
+            record.setAttendanceStatus(attendanceStatus);
             record.setPublished(false); // Reset to unpublished draft
             record.setUpdatedAt(Instant.now());
         } else {
@@ -1096,6 +1103,8 @@ public class IaMarksIngestionService {
                     .questionMarks(questionMarks)
                     .totalMarks(totalMarks)
                     .moduleMastery(moduleMastery)
+                    .enrolledInClassroom(isEnrolled)
+                    .attendanceStatus(attendanceStatus)
                     .published(false) // Draft by default
                     .updatedAt(Instant.now())
                     .build();
@@ -1118,14 +1127,12 @@ public class IaMarksIngestionService {
 
         // Load classroom roster for fallback name resolution & USN matching
         Classroom classroom = classroomRepository.findById(classroomId).orElse(null);
+        Map<String, Classroom.EnrolledStudent> enrolledMap = buildEnrolledUsnMap(classroom);
         Map<String, String> enrolledNames = new HashMap<>();
-        if (classroom != null && classroom.getEnrolledStudents() != null) {
-            for (Classroom.EnrolledStudent es : classroom.getEnrolledStudents()) {
-                if (es.getUsn() != null && !es.getUsn().isBlank()) {
-                    enrolledNames.put(es.getUsn().trim().toUpperCase(), es.getName() != null ? es.getName() : "Student");
-                }
-            }
+        for (Map.Entry<String, Classroom.EnrolledStudent> e : enrolledMap.entrySet()) {
+            enrolledNames.put(e.getKey(), hasRealName(e.getValue().getName()) ? e.getValue().getName().trim() : "Student");
         }
+        Set<String> processedInUpload = new HashSet<>();
 
         try (Workbook workbook = WorkbookFactory.create(file.getInputStream())) {
             Sheet sheet = workbook.getSheetAt(0);
@@ -1357,9 +1364,24 @@ public class IaMarksIngestionService {
                 // Compute module mastery
                 Map<Integer, Double> moduleMastery = calculateModuleMastery(iaNumber, questionMarks);
 
+                // Match extracted USN against enrolled classroom students (handles 1DB24CS### -> 1DB23CS### with same name)
+                String matchedUsn = resolveEnrolledUsn(foundUsn, foundName, enrolledMap);
+                boolean isEnrolled = matchedUsn != null;
+                String canonicalUsn = isEnrolled ? matchedUsn : foundUsn;
+                if (isEnrolled && hasRealName(enrolledMap.get(canonicalUsn).getName())) {
+                    foundName = enrolledMap.get(canonicalUsn).getName().trim();
+                }
+                String attendanceStatus = isEnrolled ? "P" : "A";
+
+                // Prevent duplicate rows inside the same uploaded workbook
+                if (!processedInUpload.add(canonicalUsn)) {
+                    log.debug("Skipping duplicate row for USN {} (raw {}) in single IA upload", canonicalUsn, foundUsn);
+                    continue;
+                }
+
                 // Upsert into repository with published = false (DRAFT status)
                 Optional<StudentIaMarksRecord> existingOpt = iaMarksRecordRepository
-                        .findFirstByClassroomIdAndUsnIgnoreCaseAndIaNumber(classroomId, foundUsn, iaNumber);
+                        .findFirstByClassroomIdAndUsnIgnoreCaseAndIaNumber(classroomId, canonicalUsn, iaNumber);
 
                 StudentIaMarksRecord record;
                 if (existingOpt.isPresent()) {
@@ -1370,12 +1392,14 @@ public class IaMarksIngestionService {
                     record.setModuleMastery(moduleMastery);
                     record.setAttemptedChoiceGroups(choiceTags);
                     if (!maxMarksMap.isEmpty()) record.setMaxMarksPerQuestion(maxMarksMap);
+                    record.setEnrolledInClassroom(isEnrolled);
+                    record.setAttendanceStatus(attendanceStatus);
                     record.setPublished(false); // Reset to draft: wait for teacher confirmation!
                     record.setUpdatedAt(Instant.now());
                 } else {
                     record = StudentIaMarksRecord.builder()
                             .classroomId(classroomId)
-                            .usn(foundUsn)
+                            .usn(canonicalUsn)
                             .studentName(foundName)
                             .iaNumber(iaNumber)
                             .questionMarks(questionMarks)
@@ -1383,6 +1407,8 @@ public class IaMarksIngestionService {
                             .moduleMastery(moduleMastery)
                             .attemptedChoiceGroups(choiceTags)
                             .maxMarksPerQuestion(maxMarksMap)
+                            .enrolledInClassroom(isEnrolled)
+                            .attendanceStatus(attendanceStatus)
                             .published(false) // Draft by default: wait for teacher confirmation!
                             .updatedAt(Instant.now())
                             .build();
@@ -1390,8 +1416,8 @@ public class IaMarksIngestionService {
 
                 StudentIaMarksRecord saved = iaMarksRecordRepository.save(record);
                 savedRecords.add(saved);
-                log.info("Ingested IA-{} marks for {} ({}) - Total: {} (DRAFT - unpublished)",
-                        iaNumber, foundName, foundUsn, extractedTotal);
+                log.info("Ingested IA-{} marks for {} ({}, {}) - Total: {} (DRAFT - unpublished)",
+                        iaNumber, foundName, canonicalUsn, attendanceStatus, extractedTotal);
             }
         }
 
@@ -1537,40 +1563,64 @@ public class IaMarksIngestionService {
     public List<StudentIaMarksRecord> getIaRecordsByNumber(String classroomId, int iaNumber) {
         List<StudentIaMarksRecord> existing = iaMarksRecordRepository.findByClassroomIdAndIaNumber(classroomId, iaNumber);
         Classroom classroom = classroomRepository.findById(classroomId).orElse(null);
-        if (classroom != null && classroom.getEnrolledStudents() != null && !classroom.getEnrolledStudents().isEmpty()) {
-            Set<String> existingUsns = new HashSet<>();
-            for (StudentIaMarksRecord r : existing) {
-                if (r.getUsn() != null) {
-                    existingUsns.add(r.getUsn().trim().toUpperCase());
-                }
+        Map<String, Classroom.EnrolledStudent> enrolledMap = buildEnrolledUsnMap(classroom);
+
+        // Deduplicate & enrich every record with classroom match status ("P" / "A") and real student name
+        Map<String, StudentIaMarksRecord> deduped = new LinkedHashMap<>();
+        for (StudentIaMarksRecord r : existing) {
+            String rawUsn = r.getUsn() != null ? r.getUsn().trim().toUpperCase() : "";
+            if (rawUsn.isEmpty()) continue;
+
+            String matchedUsn = resolveEnrolledUsn(rawUsn, r.getStudentName(), enrolledMap);
+            boolean isEnrolled = matchedUsn != null;
+            String key = isEnrolled ? matchedUsn : rawUsn;
+
+            r.setEnrolledInClassroom(isEnrolled);
+            r.setAttendanceStatus(isEnrolled ? "P" : "A");
+            if (isEnrolled && hasRealName(enrolledMap.get(matchedUsn).getName())) {
+                r.setStudentName(enrolledMap.get(matchedUsn).getName().trim());
             }
 
-            boolean addedAny = false;
-            for (Classroom.EnrolledStudent es : classroom.getEnrolledStudents()) {
-                String cleanUsn = es.getUsn() != null ? es.getUsn().trim().toUpperCase() : null;
-                if (cleanUsn != null && !cleanUsn.isBlank() && !existingUsns.contains(cleanUsn)) {
-                    StudentIaMarksRecord newRec = StudentIaMarksRecord.builder()
-                            .classroomId(classroomId)
-                            .usn(cleanUsn)
-                            .studentName(es.getName() != null ? es.getName() : "Student")
-                            .iaNumber(iaNumber)
-                            .questionMarks(new HashMap<>())
-                            .totalMarks(0.0)
-                            .moduleMastery(new HashMap<>())
-                            .published(false)
-                            .updatedAt(Instant.now())
-                            .build();
-                    iaMarksRecordRepository.save(newRec);
-                    existing.add(newRec);
-                    existingUsns.add(cleanUsn);
-                    addedAny = true;
-                }
-            }
-            if (addedAny) {
-                log.info("Auto-initialized missing enrolled students in classroom {} for IA-{}", classroomId, iaNumber);
+            StudentIaMarksRecord prev = deduped.get(key);
+            if (prev == null || r.getTotalMarks() > prev.getTotalMarks()) {
+                deduped.put(key, r);
             }
         }
-        return existing;
+
+        // Auto-initialize missing enrolled students (with P status)
+        boolean addedAny = false;
+        for (Map.Entry<String, Classroom.EnrolledStudent> entry : enrolledMap.entrySet()) {
+            String cleanUsn = entry.getKey();
+            Classroom.EnrolledStudent es = entry.getValue();
+            if (!deduped.containsKey(cleanUsn)) {
+                StudentIaMarksRecord newRec = StudentIaMarksRecord.builder()
+                        .classroomId(classroomId)
+                        .usn(cleanUsn)
+                        .studentName(hasRealName(es.getName()) ? es.getName().trim() : "Student (" + cleanUsn + ")")
+                        .iaNumber(iaNumber)
+                        .questionMarks(new HashMap<>())
+                        .totalMarks(0.0)
+                        .moduleMastery(new HashMap<>())
+                        .enrolledInClassroom(true)
+                        .attendanceStatus("P")
+                        .published(false)
+                        .updatedAt(Instant.now())
+                        .build();
+                iaMarksRecordRepository.save(newRec);
+                deduped.put(cleanUsn, newRec);
+                addedAny = true;
+            }
+        }
+        if (addedAny) {
+            log.info("Auto-initialized missing enrolled students in classroom {} for IA-{}", classroomId, iaNumber);
+        }
+
+        // Sort P (enrolled) first, then A (unmatched), alphabetically by USN
+        List<StudentIaMarksRecord> result = new ArrayList<>(deduped.values());
+        result.sort(Comparator
+                .comparing((StudentIaMarksRecord r) -> !"P".equalsIgnoreCase(r.getAttendanceStatus()))
+                .thenComparing(r -> r.getUsn() != null ? r.getUsn() : ""));
+        return result;
     }
 
     public Map<String, Object> publishStudentMarks(String classroomId, String usn, int iaNumber, boolean isPublished) {
@@ -1581,23 +1631,26 @@ public class IaMarksIngestionService {
             return resp;
         }
         String cleanUsn = usn.trim().toUpperCase();
+        Classroom classroom = classroomRepository.findById(classroomId).orElse(null);
+        Map<String, Classroom.EnrolledStudent> enrolledMap = buildEnrolledUsnMap(classroom);
+
         Optional<StudentIaMarksRecord> opt = iaMarksRecordRepository.findByClassroomIdAndUsnIgnoreCaseAndIaNumber(classroomId, cleanUsn, iaNumber);
         if (opt.isEmpty()) {
             opt = iaMarksRecordRepository.findFirstByClassroomIdAndUsnIgnoreCaseAndIaNumber(classroomId, cleanUsn, iaNumber);
         }
 
+        String candidateName = opt.map(StudentIaMarksRecord::getStudentName).orElse(null);
+        String matchedUsn = resolveEnrolledUsn(cleanUsn, candidateName, enrolledMap);
+        if (isPublished && matchedUsn == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Cannot publish marks for USN " + cleanUsn + " — student is not enrolled in this classroom (Status: A).");
+        }
+
         StudentIaMarksRecord rec;
         if (opt.isEmpty()) {
-            String name = "Student";
-            Classroom classroom = classroomRepository.findById(classroomId).orElse(null);
-            if (classroom != null && classroom.getEnrolledStudents() != null) {
-                for (Classroom.EnrolledStudent es : classroom.getEnrolledStudents()) {
-                    if (es.getUsn() != null && es.getUsn().equalsIgnoreCase(cleanUsn)) {
-                        if (es.getName() != null) name = es.getName();
-                        break;
-                    }
-                }
-            }
+            String name = (matchedUsn != null && hasRealName(enrolledMap.get(matchedUsn).getName()))
+                    ? enrolledMap.get(matchedUsn).getName().trim()
+                    : "Student (" + cleanUsn + ")";
             rec = StudentIaMarksRecord.builder()
                     .classroomId(classroomId)
                     .usn(cleanUsn)
@@ -1606,12 +1659,16 @@ public class IaMarksIngestionService {
                     .questionMarks(new HashMap<>())
                     .totalMarks(0.0)
                     .moduleMastery(new HashMap<>())
+                    .enrolledInClassroom(matchedUsn != null)
+                    .attendanceStatus(matchedUsn != null ? "P" : "A")
                     .published(isPublished)
                     .publishedAt(isPublished ? Instant.now() : null)
                     .updatedAt(Instant.now())
                     .build();
         } else {
             rec = opt.get();
+            rec.setEnrolledInClassroom(matchedUsn != null);
+            rec.setAttendanceStatus(matchedUsn != null ? "P" : "A");
             rec.setPublished(isPublished);
             rec.setPublishedAt(isPublished ? Instant.now() : null);
             rec.setUpdatedAt(Instant.now());
@@ -1631,15 +1688,26 @@ public class IaMarksIngestionService {
 
     /**
      * Teacher confirmation to publish or unpublish marks to students.
-     * When publish=true, students can see their score and module mastery on their dashboard.
+     * ONLY publishes records whose USN matches an enrolled classroom student ("P").
      */
     public Map<String, Object> publishIaMarks(String classroomId, int iaNumber, boolean publish) {
         List<StudentIaMarksRecord> records = iaMarksRecordRepository.findByClassroomId(classroomId);
+        Map<String, Classroom.EnrolledStudent> enrolledMap = buildEnrolledUsnMap(
+                classroomRepository.findById(classroomId).orElse(null)
+        );
         int updatedCount = 0;
+        int skippedAbsentCount = 0;
         Instant now = Instant.now();
 
         for (StudentIaMarksRecord r : records) {
             if (iaNumber == 0 || r.getIaNumber() == iaNumber) {
+                boolean isEnrolled = resolveEnrolledUsn(r.getUsn(), r.getStudentName(), enrolledMap) != null;
+                r.setEnrolledInClassroom(isEnrolled);
+                r.setAttendanceStatus(isEnrolled ? "P" : "A");
+                if (publish && !isEnrolled) {
+                    skippedAbsentCount++;
+                    continue;
+                }
                 r.setPublished(publish);
                 r.setPublishedAt(publish ? now : null);
                 r.setUpdatedAt(now);
@@ -1648,8 +1716,8 @@ public class IaMarksIngestionService {
             }
         }
 
-        log.info("Teacher {} published marks for classroom {}, IA={}: {} records updated",
-                publish ? "CONFIRMED" : "REVOKED", classroomId, iaNumber, updatedCount);
+        log.info("Teacher {} published marks for classroom {}, IA={}: {} records updated ({} non-enrolled skipped)",
+                publish ? "CONFIRMED" : "REVOKED", classroomId, iaNumber, updatedCount, skippedAbsentCount);
 
         Map<String, Object> response = new HashMap<>();
         response.put("success", true);
@@ -1657,10 +1725,79 @@ public class IaMarksIngestionService {
         response.put("iaNumber", iaNumber);
         response.put("published", publish);
         response.put("updatedCount", updatedCount);
+        response.put("skippedAbsentCount", skippedAbsentCount);
         response.put("message", publish
-                ? "Successfully published " + (iaNumber == 0 ? "all IA" : "IA-" + iaNumber) + " marks to students! (" + updatedCount + " records published)"
+                ? "Successfully published " + (iaNumber == 0 ? "all IA" : "IA-" + iaNumber) + " marks for " + updatedCount + " enrolled (P) student(s)!"
+                  + (skippedAbsentCount > 0 ? " (" + skippedAbsentCount + " non-enrolled 'A' row(s) skipped)" : "")
                 : "Unpublished " + (iaNumber == 0 ? "all IA" : "IA-" + iaNumber) + " marks (reverted to teacher draft).");
         return response;
+    }
+
+    /**
+     * Builds a normalized uppercase USN -> EnrolledStudent map from the classroom roster.
+     */
+    private Map<String, Classroom.EnrolledStudent> buildEnrolledUsnMap(Classroom classroom) {
+        Map<String, Classroom.EnrolledStudent> map = new LinkedHashMap<>();
+        if (classroom == null || classroom.getEnrolledStudents() == null) {
+            return map;
+        }
+        for (Classroom.EnrolledStudent es : classroom.getEnrolledStudents()) {
+            if (es.getUsn() != null && !es.getUsn().isBlank()) {
+                map.put(es.getUsn().trim().toUpperCase(), es);
+            }
+        }
+        return map;
+    }
+
+    /**
+     * Matches an extracted Excel USN against the classroom's enrolled students.
+     * 1. Exact USN match (case-insensitive).
+     * 2. Year-digit mismatch match (e.g., Excel has 1DB24CS192 while classroom has 1DB23CS192):
+     *    matches ONLY when college prefix + branch + 3-digit roll match AND student names match.
+     * Returns the canonical enrolled USN if matched, or null if not present in the classroom.
+     */
+    private String resolveEnrolledUsn(String extractedUsn, String extractedName, Map<String, Classroom.EnrolledStudent> enrolledMap) {
+        if (extractedUsn == null || extractedUsn.isBlank() || enrolledMap.isEmpty()) {
+            return null;
+        }
+        String cleanUsn = extractedUsn.trim().toUpperCase();
+        if (enrolledMap.containsKey(cleanUsn)) {
+            return cleanUsn;
+        }
+        Pattern usnParts = Pattern.compile("^(\\d[A-Z]{2})\\d{2}([A-Z]{2}\\d{3})$");
+        Matcher m = usnParts.matcher(cleanUsn);
+        if (!m.matches()) {
+            return null;
+        }
+        String prefix = m.group(1);
+        String suffix = m.group(2);
+        String normExtName = normalizeName(extractedName);
+
+        for (Map.Entry<String, Classroom.EnrolledStudent> entry : enrolledMap.entrySet()) {
+            String enrolledUsn = entry.getKey();
+            Matcher em = usnParts.matcher(enrolledUsn);
+            if (em.matches() && em.group(1).equals(prefix) && em.group(2).equals(suffix)) {
+                String normEnrolledName = normalizeName(entry.getValue().getName());
+                if (!normExtName.isEmpty() && !normEnrolledName.isEmpty()
+                        && (normExtName.equals(normEnrolledName)
+                        || normExtName.contains(normEnrolledName)
+                        || normEnrolledName.contains(normExtName))) {
+                    return enrolledUsn;
+                }
+            }
+        }
+        return null;
+    }
+
+    private String normalizeName(String name) {
+        if (name == null) return "";
+        return name.trim().toLowerCase().replaceAll("[^a-z0-9]", "");
+    }
+
+    private boolean hasRealName(String name) {
+        if (name == null || name.isBlank()) return false;
+        String low = name.trim().toLowerCase();
+        return !low.equals("student") && !low.equals("student candidate") && !low.startsWith("student (");
     }
 
     /**
@@ -1819,6 +1956,12 @@ public class IaMarksIngestionService {
                 return String.valueOf(cell.getNumericCellValue());
             } else if (cell.getCellType() == CellType.BOOLEAN) {
                 return String.valueOf(cell.getBooleanCellValue());
+            } else if (cell.getCellType() == CellType.FORMULA) {
+                try {
+                    return cell.getStringCellValue();
+                } catch (Exception ignored) {
+                    return new DataFormatter().formatCellValue(cell);
+                }
             }
         } catch (Exception ignored) {
         }

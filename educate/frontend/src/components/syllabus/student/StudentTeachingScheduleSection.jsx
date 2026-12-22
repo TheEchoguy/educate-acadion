@@ -53,6 +53,8 @@ export default function StudentTeachingScheduleSection({ classroomId }) {
   }
 
   const sessions = schedulePlan?.sessions || [];
+  const completedSessionsCount = sessions.filter((s) => s.status === "COMPLETED").length;
+  const totalSessionsCount = sessions.length || schedulePlan?.totalPlannedSessions || 0;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
@@ -146,8 +148,8 @@ export default function StudentTeachingScheduleSection({ classroomId }) {
             </p>
           </div>
           {schedulePlan && (
-            <span style={{ background: "rgba(16, 185, 129, 0.15)", color: "#34d399", padding: "4px 12px", borderRadius: 20, fontSize: "0.82rem", fontWeight: 700 }}>
-              {schedulePlan.completedSessions} / {schedulePlan.totalPlannedSessions} Classes Completed
+            <span style={{ background: "rgba(16, 185, 129, 0.15)", color: "#34d399", border: "1px solid rgba(16, 185, 129, 0.35)", padding: "4px 12px", borderRadius: 20, fontSize: "0.82rem", fontWeight: 700 }}>
+              {completedSessionsCount || schedulePlan.completedSessions || 0} / {totalSessionsCount} Classes Completed
             </span>
           )}
         </div>
@@ -220,10 +222,10 @@ export default function StudentTeachingScheduleSection({ classroomId }) {
                 </div>
 
                 <span
-                  className={`tsm-badge-${s.status === "COMPLETED" ? "completed" : s.status === "SKIPPED" ? "overdue" : "not-started"}`}
-                  style={{ fontSize: "0.75rem", padding: "3px 8px", borderRadius: 4 }}
+                  className={`tsm-badge tsm-badge-${s.status === "COMPLETED" ? "completed" : s.status === "SKIPPED" ? "overdue" : "not-started"}`}
+                  style={{ fontSize: "0.75rem", padding: "3px 8px", borderRadius: 4, fontWeight: 700 }}
                 >
-                  {s.status}
+                  {s.status === "COMPLETED" ? "✓ COMPLETED" : s.status}
                 </span>
               </div>
             ))}

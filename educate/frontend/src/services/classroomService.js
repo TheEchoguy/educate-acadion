@@ -67,6 +67,11 @@ export const joinClassroom = async (joinCode) => {
   return response.data;
 };
 
+export const leaveClassroom = async (classroomId) => {
+  const response = await API.post(`/classrooms/${classroomId}/leave`);
+  return response.data;
+};
+
 export const getJoinRequests = async (classroomId) => {
   const response = await API.get(`/classrooms/${classroomId}/join-requests`);
   return response.data;

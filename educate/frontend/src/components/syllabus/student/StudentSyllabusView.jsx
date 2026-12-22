@@ -134,6 +134,8 @@ export default function StudentSyllabusView({ classroomId }) {
   };
 
   const topics = currentVersionData?.topics || [];
+  const completedTopicsCount = topics.filter((t) => t.status === "COMPLETED").length;
+  const teachingCoveragePct = topics.length > 0 ? Math.round((completedTopicsCount / topics.length) * 100) : 0;
 
   return (
     <div className="ssm-container">
@@ -146,6 +148,22 @@ export default function StudentSyllabusView({ classroomId }) {
             onClick={() => setActiveSection("syllabus")}
           >
             📖 Published Syllabus ({topics.length})
+            {topics.length > 0 && (
+              <span
+                style={{
+                  background: teachingCoveragePct === 100 ? "rgba(16, 185, 129, 0.2)" : "rgba(56, 189, 248, 0.2)",
+                  color: teachingCoveragePct === 100 ? "#34d399" : "#38bdf8",
+                  padding: "1px 6px",
+                  borderRadius: 6,
+                  fontSize: "0.72rem",
+                  fontWeight: 700,
+                  marginLeft: 6,
+                }}
+                title={`${completedTopicsCount} of ${topics.length} topics taught by instructor`}
+              >
+                {teachingCoveragePct}% Taught
+              </span>
+            )}
           </button>
 
           <button
@@ -153,7 +171,7 @@ export default function StudentSyllabusView({ classroomId }) {
             className={`ssm-subtab-btn ${activeSection === "revisions" ? "active" : ""}`}
             onClick={() => setActiveSection("revisions")}
           >
-            🎯 My Revision
+            🎯 My Tracking / Revision
             {summary?.revisionPercentage !== undefined && (
               <span
                 style={{
@@ -163,7 +181,7 @@ export default function StudentSyllabusView({ classroomId }) {
                   borderRadius: 6,
                   fontSize: "0.72rem",
                   fontWeight: 700,
-                  marginLeft: 4,
+                  marginLeft: 6,
                 }}
               >
                 {Math.round(summary.revisionPercentage)}%
@@ -242,8 +260,7 @@ export default function StudentSyllabusView({ classroomId }) {
           {activeSection === "syllabus" && (
             <StudentPublishedSyllabusSection
               topics={topics}
-              revisions={revisions}
-              onQuickUpdateRevision={handleUpdateRevision}
+              versionNumber={currentVersionData?.versionNumber}
             />
           )}
 

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import Navbar from "../../components/Navbar";
 import toast from "react-hot-toast";
-import { getStudentClassrooms, joinClassroom, resolveCourseCode } from "../../services/classroomService";
+import { getStudentClassrooms, joinClassroom, leaveClassroom, resolveCourseCode } from "../../services/classroomService";
 import "./StudentClassrooms.css";
 
 function StudentClassrooms() {
@@ -12,6 +12,8 @@ function StudentClassrooms() {
   const [showJoinModal, setShowJoinModal] = useState(false);
   const [joinCode, setJoinCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [leavingClassroom, setLeavingClassroom] = useState(null);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -185,7 +187,7 @@ function StudentClassrooms() {
                       </div>
                     </div>
 
-                    <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid rgba(255, 255, 255, 0.08)" }}>
+                    <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid rgba(255, 255, 255, 0.08)", display: "flex", flexDirection: "column", gap: 8 }}>
                       <button
                         type="button"
                         style={{
@@ -207,6 +209,30 @@ function StudentClassrooms() {
                         onClick={() => navigate(`/student/classrooms/${cls.id}`)}
                       >
                         📢 Open Noticeboard &amp; Classroom →
+                      </button>
+                      <button
+                        type="button"
+                        style={{
+                          width: "100%",
+                          background: "rgba(239, 68, 68, 0.12)",
+                          color: "#f87171",
+                          border: "1px solid rgba(239, 68, 68, 0.3)",
+                          padding: "7px 14px",
+                          borderRadius: 8,
+                          fontSize: "0.82rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 6,
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setLeavingClassroom(cls);
+                        }}
+                      >
+                        🚪 Leave Classroom
                       </button>
                     </div>
                   </div>
@@ -244,6 +270,24 @@ function StudentClassrooms() {
                           <strong className="pending-text">Awaiting teacher review</strong>
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        style={{
+                          marginTop: 12,
+                          width: "100%",
+                          background: "rgba(239, 68, 68, 0.12)",
+                          color: "#f87171",
+                          border: "1px solid rgba(239, 68, 68, 0.3)",
+                          padding: "7px 12px",
+                          borderRadius: 8,
+                          fontSize: "0.8rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                        onClick={() => setLeavingClassroom(cls)}
+                      >
+                        ✕ Cancel Join Request
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -252,6 +296,80 @@ function StudentClassrooms() {
           </>
         )}
       </div>
+
+      {/* LEAVE CLASSROOM CONFIRMATION MODAL */}
+      {leavingClassroom && (
+        <div className="modal-backdrop">
+          <div className="modal-content-card">
+            <div className="modal-header">
+              <h2>{leavingClassroom.studentMembershipStatus === "PENDING" ? "Cancel Join Request" : "🚪 Leave Classroom"}</h2>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setLeavingClassroom(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: "10px 0 18px", color: "#cbd5e1", fontSize: "0.92rem", lineHeight: 1.5 }}>
+              <p style={{ margin: "0 0 10px" }}>
+                Are you sure you want to {leavingClassroom.studentMembershipStatus === "PENDING" ? "cancel your join request for" : "leave"}:
+              </p>
+              <div style={{ background: "rgba(239, 68, 68, 0.1)", border: "1px solid rgba(239, 68, 68, 0.3)", borderRadius: 8, padding: "10px 14px", color: "#fca5a5" }}>
+                <strong>{leavingClassroom.name}</strong> ({resolveCourseCode(leavingClassroom)})
+              </div>
+              <p style={{ margin: "10px 0 0", fontSize: "0.82rem", color: "#94a3b8" }}>
+                {leavingClassroom.studentMembershipStatus === "PENDING"
+                  ? "You can submit a new join request later with the classroom join code."
+                  : "This classroom will be removed from your dashboard and Performance Analytics. You can rejoin later using the join code."}
+              </p>
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+              <button
+                type="button"
+                className="btn-cancel"
+                onClick={() => setLeavingClassroom(null)}
+                disabled={leaving}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                style={{
+                  background: "linear-gradient(135deg, #dc2626, #b91c1c)",
+                  color: "#fff",
+                  border: "none",
+                  padding: "9px 18px",
+                  borderRadius: 8,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+                disabled={leaving}
+                onClick={async () => {
+                  try {
+                    setLeaving(true);
+                    const res = await leaveClassroom(leavingClassroom.id);
+                    toast.success(res.message || `Left classroom '${leavingClassroom.name}'`);
+                    setLeavingClassroom(null);
+                    loadStudentClassrooms();
+                  } catch (err) {
+                    console.error(err);
+                    toast.error(err.response?.data?.message || "Failed to leave classroom");
+                  } finally {
+                    setLeaving(false);
+                  }
+                }}
+              >
+                {leaving
+                  ? "Leaving..."
+                  : leavingClassroom.studentMembershipStatus === "PENDING"
+                  ? "Yes, Cancel Request"
+                  : "Yes, Leave Classroom"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* JOIN CLASSROOM MODAL */}
       {showJoinModal && (

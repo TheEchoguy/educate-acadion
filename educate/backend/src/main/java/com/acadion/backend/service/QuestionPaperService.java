@@ -7,6 +7,7 @@ import com.acadion.backend.repository.QuestionPaperRepository;
 import com.acadion.backend.service.parser.AiModelParserService;
 import com.acadion.backend.service.parser.AiQuestionParserService;
 import com.acadion.backend.service.parser.GeminiParserService;
+import com.acadion.backend.service.parser.StandaloneQuestionPaperParserService;
 import com.acadion.backend.service.parser.TextExtractionService;
 
 import lombok.RequiredArgsConstructor;
@@ -40,6 +41,51 @@ public class QuestionPaperService {
     private final AiModelParserService
             aiModelParserService;
 
+    private final StandaloneQuestionPaperParserService
+            standaloneQuestionPaperParserService;
+
+    // =====================================
+    // PREVIEW PAPER (NO DB SAVE)
+    // =====================================
+
+    public QuestionPaper previewPaper(MultipartFile file) throws IOException {
+        String extractedText = textExtractionService.extractText(file);
+        com.acadion.backend.service.parser.ParsedPaperResult parseResult =
+                standaloneQuestionPaperParserService.parseStandalonePaper(file, extractedText);
+
+        List<QuestionPaper.Question> questions = parseResult != null && parseResult.getQuestions() != null
+                ? parseResult.getQuestions()
+                : Collections.emptyList();
+
+        com.acadion.backend.service.parser.ParsedMetadata meta =
+                parseResult != null ? parseResult.getMetadata() : null;
+
+        double rawMarks = questions.stream()
+                .mapToDouble(q -> q.getMarks() == null ? 0 : q.getMarks())
+                .sum();
+
+        Double effectiveMarks = (meta != null && meta.getMaxMarks() != null && meta.getMaxMarks() > 0)
+                ? meta.getMaxMarks()
+                : standaloneQuestionPaperParserService.calculateEffectiveMarks(questions);
+
+        return QuestionPaper.builder()
+                .subject(meta != null ? meta.getSubject() : null)
+                .subjectCode(meta != null ? meta.getSubjectCode() : null)
+                .examName(meta != null ? meta.getExamName() : null)
+                .internalNo(meta != null ? meta.getInternalNo() : null)
+                .semester(meta != null ? meta.getSemester() : null)
+                .collegeName(meta != null ? meta.getCollegeName() : null)
+                .date(meta != null ? meta.getDate() : null)
+                .duration(meta != null ? meta.getDuration() : null)
+                .maxMarks(effectiveMarks != null && effectiveMarks > 0 ? effectiveMarks : null)
+                .totalMarks(effectiveMarks != null && effectiveMarks > 0 ? effectiveMarks : null)
+                .rawMarks(rawMarks)
+                .originalFileName(file.getOriginalFilename())
+                .contentType(file.getContentType())
+                .questions(questions)
+                .build();
+    }
+
     // =====================================
     // UPLOAD PAPER
     // =====================================
@@ -50,44 +96,28 @@ public class QuestionPaperService {
             String subject,
             Integer internalNo
     ) throws IOException {
+        return uploadPaper(file, paperId, subject, null, null, null, internalNo);
+    }
 
-        // =================================
+    public QuestionPaper uploadPaper(
+            MultipartFile file,
+            String paperId,
+            String subject,
+            String courseCode,
+            String semester,
+            String examName,
+            Integer internalNo
+    ) throws IOException {
+
         // 1. EXTRACT DOCUMENT TEXT
-        // =================================
+        String extractedText = textExtractionService.extractText(file);
 
-        String extractedText =
-                textExtractionService
-                        .extractText(file);
-
-        // =================================
-        // 2. PARSE WITH ADVANCED AI MODEL FIRST
-        // =================================
-
-        com.acadion.backend.service.parser.ParsedPaperResult parseResult = null;
-
-        if (aiModelParserService != null) {
-            parseResult = aiModelParserService.parseWithAi(extractedText);
-        }
-
-        if ((parseResult == null || parseResult.getQuestions().isEmpty()) &&
-                geminiParserService != null && geminiParserService.isAvailable()) {
-            parseResult = geminiParserService.parseWithGemini(file, extractedText);
-        }
-
-        // =================================
-        // 3. FALLBACK TO LOCAL NLP ENGINE
-        // =================================
-
-        if (parseResult == null || parseResult.getQuestions().isEmpty()) {
-            parseResult =
-                    aiQuestionParserService
-                            .parseDocument(
-                                    extractedText
-                            );
-        }
+        // 2. PARSE WITH DEDICATED STANDALONE GENERIC EXTRACTOR (NO HARDCODED DEFAULTS)
+        com.acadion.backend.service.parser.ParsedPaperResult parseResult =
+                standaloneQuestionPaperParserService.parseStandalonePaper(file, extractedText);
 
         List<QuestionPaper.Question> questions =
-                parseResult.getQuestions();
+                parseResult != null ? parseResult.getQuestions() : Collections.emptyList();
 
         if (questions == null || questions.isEmpty()) {
             throw new IllegalArgumentException(
@@ -95,66 +125,53 @@ public class QuestionPaperService {
             );
         }
 
-        // Auto-detect subject if user didn't provide
+        com.acadion.backend.service.parser.ParsedMetadata meta =
+                parseResult.getMetadata();
+
         String effectiveSubject = hasText(subject)
                 ? subject.trim()
-                : (hasText(parseResult.getMetadata().getSubject())
-                    ? parseResult.getMetadata().getSubject().trim()
-                    : "General");
+                : (meta != null && hasText(meta.getSubject()) ? meta.getSubject().trim() : null);
 
-        // Auto-detect internalNo if user didn't provide
+        String effectiveCourseCode = hasText(courseCode)
+                ? courseCode.trim().toUpperCase()
+                : (meta != null && hasText(meta.getSubjectCode()) ? meta.getSubjectCode().trim().toUpperCase() : null);
+
+        String effectiveSemester = hasText(semester)
+                ? semester.trim()
+                : (meta != null && hasText(meta.getSemester()) ? meta.getSemester().trim() : null);
+
+        String effectiveExamName = hasText(examName)
+                ? examName.trim()
+                : (meta != null && hasText(meta.getExamName()) ? meta.getExamName().trim() : null);
+
         Integer effectiveInternalNo = (internalNo != null && internalNo > 0)
                 ? internalNo
-                : (parseResult.getMetadata().getInternalNo() != null
-                    ? parseResult.getMetadata().getInternalNo()
-                    : 1);
+                : (meta != null ? meta.getInternalNo() : null);
 
-        // =================================
         // SAFE PAPER ID
-        // =================================
-
         String safePaperId =
                 hasText(paperId)
                         ? paperId.trim()
                         : generatePaperId(
-                                effectiveSubject,
+                                effectiveSubject != null ? effectiveSubject : effectiveCourseCode,
                                 effectiveInternalNo
                         );
 
-        if (
-                questionPaperRepository
-                        .existsByPaperId(
-                                safePaperId
-                        )
-        ) {
-
-            safePaperId =
-                    safePaperId
-                            + "-"
-                            + UUID.randomUUID()
-                            .toString()
-                            .substring(0, 6);
+        if (questionPaperRepository.existsByPaperId(safePaperId)) {
+            safePaperId = safePaperId + "-" + UUID.randomUUID().toString().substring(0, 6);
         }
 
-        // =================================
-        // CALCULATE MARKS
-        // =================================
-
+        // CALCULATE MARKS DYNAMICALLY
         double rawMarks = questions.stream()
                 .mapToDouble(question -> question.getMarks() == null ? 0 : question.getMarks())
                 .sum();
 
-        com.acadion.backend.service.parser.ParsedMetadata meta =
-                parseResult.getMetadata();
-
+        double computedMaxMarks = standaloneQuestionPaperParserService.calculateEffectiveMarks(questions);
         double effectiveMarks = (meta != null && meta.getMaxMarks() != null && meta.getMaxMarks() > 0)
                 ? meta.getMaxMarks()
-                : calculateEffectiveMarks(questions);
+                : computedMaxMarks;
 
-        // =================================
         // CREATE PAPER
-        // =================================
-
         QuestionPaper paper =
                 QuestionPaper.builder()
                         .paperId(safePaperId)
@@ -164,12 +181,13 @@ public class QuestionPaperService {
                         .contentType(file.getContentType())
                         .uploadedAt(LocalDateTime.now())
                         .collegeName(meta != null ? meta.getCollegeName() : null)
-                        .subjectCode(meta != null ? meta.getSubjectCode() : null)
-                        .examName(meta != null ? meta.getExamName() : null)
-                        .semester(meta != null ? meta.getSemester() : null)
+                        .subjectCode(effectiveCourseCode)
+                        .examName(effectiveExamName)
+                        .semester(effectiveSemester)
+                        .assignedSemester(effectiveSemester)
                         .date(meta != null ? meta.getDate() : null)
                         .duration(meta != null ? meta.getDuration() : null)
-                        .maxMarks(meta != null ? meta.getMaxMarks() : effectiveMarks)
+                        .maxMarks(effectiveMarks)
                         .rawMarks(rawMarks)
                         .totalMarks(effectiveMarks)
                         .questions(questions)

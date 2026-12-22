@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatTopicHours, roundTopicHours } from "./syllabusScheduleUtils";
 
 function getInitialFormData(initialData) {
   if (initialData) {
@@ -9,7 +10,7 @@ function getInitialFormData(initialData) {
       status: initialData.status || "NOT_STARTED",
       estimatedHours:
         initialData.estimatedHours !== null && initialData.estimatedHours !== undefined
-          ? initialData.estimatedHours
+          ? formatTopicHours(initialData.estimatedHours)
           : "",
       plannedStartDate: initialData.plannedStartDate || "",
       plannedCompletionDate: initialData.plannedCompletionDate || "",
@@ -79,7 +80,7 @@ function SyllabusTopicModalContent({ onClose, onSave, initialData }) {
         topic: formData.topic.trim(),
         description: formData.description.trim() || null,
         status: formData.status,
-        estimatedHours: formData.estimatedHours !== "" ? Number(formData.estimatedHours) : null,
+        estimatedHours: formData.estimatedHours !== "" ? roundTopicHours(formData.estimatedHours) : null,
         plannedStartDate: formData.plannedStartDate || null,
         plannedCompletionDate: formData.plannedCompletionDate || null,
         teachingNotes: formData.teachingNotes.trim() || null,
@@ -203,7 +204,7 @@ function SyllabusTopicModalContent({ onClose, onSave, initialData }) {
                   step="0.5"
                   min="0"
                   className="tsm-form-input"
-                  placeholder="e.g. 4.0"
+                  placeholder="e.g. 1.0 or 1.5"
                   value={formData.estimatedHours}
                   onChange={(e) => setFormData({ ...formData, estimatedHours: e.target.value })}
                 />

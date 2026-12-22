@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { getPublishedVersion } from "../../services/syllabusService";
+import { formatTopicHours, roundTopicHours } from "./syllabusScheduleUtils";
 
 export default function SyllabusVersionViewModal({ isOpen, onClose, classroomId, versionId }) {
   const [versionData, setVersionData] = useState(null);
@@ -141,7 +142,7 @@ export default function SyllabusVersionViewModal({ isOpen, onClose, classroomId,
                           )}
 
                           <div style={{ display: "flex", gap: 12, fontSize: "0.75rem", color: "#64748b", marginTop: 6 }}>
-                            {t.estimatedHours && <span>⏱️ {t.estimatedHours} hrs</span>}
+                            {t.estimatedHours && <span>⏱️ {formatTopicHours(t.estimatedHours)} {roundTopicHours(t.estimatedHours) === 1 ? "hr" : "hrs"}</span>}
                             {t.plannedStartDate && <span>🗓️ {t.plannedStartDate} → {t.plannedCompletionDate || "TBD"}</span>}
                             {t.learningObjectives?.length > 0 && <span>🎯 {t.learningObjectives.length} objectives</span>}
                             {t.learningResources?.length > 0 && <span>🔗 {t.learningResources.length} resources</span>}
